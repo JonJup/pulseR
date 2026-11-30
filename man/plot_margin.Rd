@@ -49,10 +49,8 @@ The dashed line and the per-panel percentage use \code{threshold}, the same
 quantity \code{plot_regions(what = "transition", margin = )} maps.
 }
 \examples{
-\dontrun{
-plot_margin(regions = reg, local = loc, meta = met, mosaic = mos)
-plot_margin(regions = reg, mosaic = mos, threshold = 0.2, type = "ecdf")
-}
+plot_margin(regions = pulse_fit$regions, local = pulse_fit$local, meta = pulse_fit$meta, mosaic = pulse_fit$mosaic)
+plot_margin(regions = pulse_fit$regions, mosaic = pulse_fit$mosaic, threshold = 0.2, type = "ecdf")
 }
 \seealso{
 \code{\link{plot_certainty}}, \code{\link{plot_regions}}

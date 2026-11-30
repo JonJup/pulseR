@@ -41,11 +41,11 @@
 #' @param bins Number of histogram bins on \eqn{[0, 1]}. Default 50.
 #' @return A \code{ggplot} object. The per-unit values are in \code{$data}.
 #' @seealso \code{\link{plot_margin}}
-#' @examples
-#' \dontrun{
-#' plot_certainty(regions = reg, local = loc, mosaic = mos)
-#' plot_certainty(regions = reg, local = loc, rescale = TRUE, type = "ecdf")
-#' }
+#' @examplesIf requireNamespace("ggplot2", quietly = TRUE)
+#' plot_certainty(regions = pulse_fit$regions, local = pulse_fit$local,
+#'                mosaic = pulse_fit$mosaic)
+#' plot_certainty(regions = pulse_fit$regions, local = pulse_fit$local,
+#'                rescale = TRUE, type = "ecdf")
 #' @export
 plot_certainty <- function(regions = NULL, local = NULL, meta = NULL, mosaic = NULL,
                            rescale      = FALSE,
@@ -99,10 +99,8 @@ plot_certainty <- function(regions = NULL, local = NULL, meta = NULL, mosaic = N
 #' @return A \code{ggplot} object. The per-unit values are in \code{$data}.
 #' @seealso \code{\link{plot_certainty}}, \code{\link{plot_regions}}
 #' @examples
-#' \dontrun{
-#' plot_margin(regions = reg, local = loc, meta = met, mosaic = mos)
-#' plot_margin(regions = reg, mosaic = mos, threshold = 0.2, type = "ecdf")
-#' }
+#' plot_margin(regions = pulse_fit$regions, local = pulse_fit$local, meta = pulse_fit$meta, mosaic = pulse_fit$mosaic)
+#' plot_margin(regions = pulse_fit$regions, mosaic = pulse_fit$mosaic, threshold = 0.2, type = "ecdf")
 #' @export
 plot_margin <- function(regions = NULL, local = NULL, meta = NULL, mosaic = NULL,
                         threshold    = 0.1,

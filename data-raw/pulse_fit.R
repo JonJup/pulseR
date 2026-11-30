@@ -1,0 +1,11 @@
+g   <- build_network(pulse_grid, verbose = FALSE)
+g   <- add_edge_weight(g, id_col = "ID", variables = c("temp", "prec"), verbose = FALSE)
+reg <- get_regions(g, final_regions = 3, N_tree = 30, seed = 1, verbose = FALSE)
+loc <- get_local_types(sf::st_drop_geometry(pulse_grid), regions = reg,
+                       variables = "prec", n_local_types = 1:3, keep_models = TRUE)
+met <- get_meta_types(local = loc)
+mos <- as_mosaic_input(met)
+sig <- compute_all_signatures(mos, g,k_order = 3)
+mos <- get_mosaic_types( sig, n_mosaic_types = 2:4, method = "dmm", metric = "ICL", seed = 1)
+pulse_fit <- list(regions = reg, local = loc, mosaic = mos, meta = met)
+usethis::use_data(pulse_fit, compress = "xz", overwrite = TRUE)

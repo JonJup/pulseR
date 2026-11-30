@@ -13,3 +13,35 @@
 #' }
 #' @source Simulated; see `data-raw/pulse_grid.R`.
 "pulse_grid"
+
+#' Example PULSE fit on pulse_grid
+#'
+#' A small fitted three-level typology of \code{\link{pulse_grid}}, stored so
+#' that examples for plotting and comparison functions run in under a second.
+#' It shows what fitted objects look like; it is not a recommended set of
+#' settings. Fits use small ensembles and fixed seeds.
+#'
+#' @format A named list of three fitted objects, each covering the 300 cells
+#'   of \code{pulse_grid} in row order:
+#' \describe{
+#'   \item{regions}{A \code{"pulse_regions"} object from
+#'     \code{\link{get_regions}}: three regions, fitted on \code{temp} and
+#'     \code{prec}.}
+#'   \item{local}{A \code{"pulse_local_types"} object from
+#'     \code{\link{get_local_types}}, fitted on \code{prec} within the regions,
+#'     with \code{keep_models = FALSE}.}
+#'   \item{mosaic}{A \code{"pulse_mosaic_types"} object from
+#'     \code{\link{get_mosaic_types}}.}
+#' }
+#' @details Large components (spanning trees, mixture model fits) are dropped
+#'   to keep the file small, so functions that need them, such as refitting
+#'   or ensemble diagnostics, do not work on these objects. Fit
+#'   \code{pulse_grid} yourself for those.
+#' @source Fitted to \code{pulse_grid}; see \code{data-raw/pulse_fit.R} for
+#'   the exact calls and settings.
+#' @seealso \code{\link{pulse_grid}}, \code{\link{plot_certainty}},
+#'   \code{\link{plot_margin}}
+#' @examples
+#' str(pulse_fit, max.level = 1)
+#' table(pulse_fit$regions$hard_labels)
+"pulse_fit"

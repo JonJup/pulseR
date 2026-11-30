@@ -103,13 +103,24 @@ The perturbation unit is the median absolute deviation (MAD) of
   equal), with a warning.
 }
 \examples{
-\dontrun{
-library(igraph)
-g <- sample_gnp(50, 0.2)
-E(g)$weight <- runif(ecount(g))
-trees <- sample_spanning_trees(g, n = 20, seed = 1)
-print(trees)
-}
+g <- build_network(pulse_grid, verbose = FALSE)
+g <- add_edge_weight(g, id_col = "ID", variables = c("temp", "prec"),
+                     verbose = FALSE)
+
+trees <- sample_spanning_trees(g, n = 20, seed = 1, verbose = FALSE)
+trees
+dim(trees$edge_ids)   # (vertices - 1) edges x 20 trees
+
+# target_edge_turnover = 0 gives n copies of the minimum spanning tree
+mst <- sample_spanning_trees(g, n = 3, target_edge_turnover = 0,
+                             seed = 1, verbose = FALSE)
+all(mst$edge_ids == mst$edge_ids[, 1])
+
+# Sample once, reuse across fits with different numbers of regions
+r3 <- get_regions(g, final_regions = 3, N_tree = 20, trees = trees,
+                  verbose = FALSE)
+r4 <- get_regions(g, final_regions = 4, N_tree = 20, trees = trees,
+                  verbose = FALSE)
 
 }
 \seealso{

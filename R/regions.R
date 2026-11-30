@@ -137,13 +137,22 @@
 #'   \code{\link{suggest_regions}} to choose \code{final_regions}.
 #'
 #' @examples
-#' \dontrun{
-#' library(igraph)
-#' g <- make_lattice(c(15, 15))
-#' E(g)$weight <- runif(ecount(g))
-#' res <- get_regions(g, regions_per_partition = c(10, 20), final_regions = c(3, 4),
-#'                    N_tree = 30, seed = 1, cut_rule = "propensity", refine_boundary=FALSE)
-#' table(res$hard_labels)
+#' g <- build_network(pulse_grid, verbose = FALSE)
+#' g <- add_edge_weight(g, id_col = "ID", variables = c("temp", "prec"),
+#'                      verbose = FALSE)
+#'
+#' # One configuration: no tuning, runs in seconds
+#' res <- get_regions(g, final_regions = 3, N_tree = 30, seed = 1,
+#'                    verbose = FALSE)
+#' res
+#' # pulse_grid has three planted regions; compare with the fit
+#' table(fitted = res$hard_labels, planted = pulse_grid$true_region)
+#'
+#' \donttest{
+#' # Candidate vectors trigger tuning; best configuration chosen by Borda count
+#' tuned <- get_regions(g, final_regions = 2:4, N_tree = 30, stability_B = 3,
+#'                      seed = 1, verbose = FALSE)
+#' tuned$hard_labels |> table()
 #' }
 #'
 #' @importFrom igraph vcount
@@ -459,13 +468,24 @@ get_regions <- function(graph,
 #' @seealso \code{\link{get_regions}} for the full one-call pipeline.
 #'
 #' @examples
-#' \dontrun{
-#' library(igraph)
-#' g <- sample_gnp(50, 0.2)
-#' E(g)$weight <- runif(ecount(g))
-#' trees <- sample_spanning_trees(g, n = 20, seed = 1)
-#' print(trees)
-#' }
+#' g <- build_network(pulse_grid, verbose = FALSE)
+#' g <- add_edge_weight(g, id_col = "ID", variables = c("temp", "prec"),
+#'                      verbose = FALSE)
+#'
+#' trees <- sample_spanning_trees(g, n = 20, seed = 1, verbose = FALSE)
+#' trees
+#' dim(trees$edge_ids)   # (vertices - 1) edges x 20 trees
+#'
+#' # target_edge_turnover = 0 gives n copies of the minimum spanning tree
+#' mst <- sample_spanning_trees(g, n = 3, target_edge_turnover = 0,
+#'                              seed = 1, verbose = FALSE)
+#' all(mst$edge_ids == mst$edge_ids[, 1])
+#'
+#' # Sample once, reuse across fits with different numbers of regions
+#' r3 <- get_regions(g, final_regions = 3, N_tree = 20, trees = trees,
+#'                   verbose = FALSE)
+#' r4 <- get_regions(g, final_regions = 4, N_tree = 20, trees = trees,
+#'                   verbose = FALSE)
 #'
 #' @importFrom igraph E ends vcount vertex_attr vertex_attr_names edge_attr components
 #' @importFrom stats mad rnorm

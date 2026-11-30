@@ -59,10 +59,12 @@ types). Compare a level across fits; read differences between levels with
 that in mind.
 }
 \examples{
-\dontrun{
-plot_certainty(regions = reg, local = loc, mosaic = mos)
-plot_certainty(regions = reg, local = loc, rescale = TRUE, type = "ecdf")
-}
+\dontshow{if (requireNamespace("ggplot2", quietly = TRUE)) withAutoprint(\{ # examplesIf}
+plot_certainty(regions = pulse_fit$regions, local = pulse_fit$local,
+               mosaic = pulse_fit$mosaic)
+plot_certainty(regions = pulse_fit$regions, local = pulse_fit$local,
+               rescale = TRUE, type = "ecdf")
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link{plot_margin}}

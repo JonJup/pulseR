@@ -189,12 +189,31 @@
 #'   \code{\link{compute_null_baseline}} for the same null at a fixed \eqn{k}.
 #'
 #' @examples
-#' \dontrun{
-#' s <- suggest_regions(gw, k_range = 2:12, N_tree = 200, B = 19, seed = 1)
+#' g <- build_network(pulse_grid, verbose = FALSE)
+#' g <- add_edge_weight(g, id_col = "ID", variables = c("temp", "prec"),
+#'                      verbose = FALSE)
+#' trees <- sample_spanning_trees(g, n = 30, seed = 1, verbose = FALSE)
+#'
+#' # Quick look without the null model (B = 0): the null-based rules are NA
+#' s0 <- suggest_regions(g, k_range = 2:5, N_tree = 30, trees = trees,
+#'                       B = 0, rule = "slope", stability_B = 0,
+#'                       seed = 1, verbose = FALSE)
+#' s0$rules
+#'
+#' \donttest{
+#' # Default gap rule against the null. B = 9 keeps the example short, but the
+#' # smallest possible p-value is then 0.1: use B >= 19 in real analyses.
+#' s <- suggest_regions(g, k_range = 2:5, N_tree = 30, trees = trees,
+#'                      B = 9, seed = 1, verbose = FALSE)
 #' s
 #' s$support[, c("k", "gap", "gap_se", "in_gap_set")]
-#' fit <- get_regions(gw, final_regions = s$k, N_tree = 200, seed = 1)
+#'
+#' # Fit the suggested k with the same trees
+#' fit <- get_regions(g, final_regions = s$k, N_tree = 30, trees = trees,
+#'                    seed = 1, verbose = FALSE)
+#' table(fitted = fit$hard_labels, planted = pulse_grid$true_region)
 #' }
+#' 
 #' @export
 suggest_regions <- function(graph,
                             k_range,

@@ -1,6 +1,201 @@
 ## Dirichlet-multinomial mixture (DMM) for Level 3 mosaic types.
-## Base R only (stats for kmeans). Model: Holmes, Harris & Quince 2012, PLoS ONE 7:e30126.
-## Alpha update: Minka (2000) fixed point, which never decreases the likelihood.
+## The code is based on the model described in Holmes, Harris & Quince 2012, PLoS ONE.
+## DOI: 10.1371/journal.pone.0030126
+## Alpha update: Newton step on the precision, then the Minka (2000) fixed point.
+## Section F says when the fixed point is guaranteed not to decrease the likelihood.
+## Base R only (stats for kmeans, rgamma, rmultinom).
+##
+## References
+##   Holmes I, Harris K, Quince C (2012) Dirichlet multinomial mixtures: generative
+##     models for microbial metagenomics. PLoS ONE 7: e30126.
+##   Minka TP (2000, revised 2012) Estimating a Dirichlet distribution. Technical
+##     report. Equation numbers below refer to the 2012 revision.
+##   Dempster AP, Laird NM, Rubin DB (1977) Maximum likelihood from incomplete data
+##     via the EM algorithm. JRSS B 39: 1-38 (generalised EM).
+##   Pauli F, Racugno W, Ventura L (2011) Bayesian composite marginal likelihoods.
+##     Statistica Sinica 21: 149-164 (tau * loglik in BIC/ICL).
+##
+##
+## ---------------------------------------------------------------------------*
+## A. Where this file is called from
+## ---------------------------------------------------------------------------*
+## Package code: only get_mosaic_types() in R/mosaic.R calls into this file.
+##   check_k_order() (mosaic.R) reaches it through get_mosaic_types().
+##   print() dispatches print.pulse_dmm() on get_mosaic_types(...)$clusters.
+##   .mosaic_cvis_dmm() (mosaic.R) reads fit$U, $loglik, $BIC, $ICL, $limit.
+##
+## ---------------------------------------------------------------------------*
+## B. The main functions in this script
+## ---------------------------------------------------------------------------*
+## Entry points (called from get_mosaic_types())
+##   .resolve_n_scale()      dmm_control$n_scale     -> one number
+##   .resolve_temperature()  dmm_control$temperature -> tau in (0, 1]
+##   .sig_to_counts()        signatures x totals x n_scale -> pseudo-counts X
+##   .fit_dmm()              fit one K, composition only     -> pulse_dmm
+##   .fit_dmm2()             fit one K, composition + configuration -> pulse_dmm
+##   .calibrate_dmm_tau()    choose tau by simulated ECE (temperature = "calibrate")
+##   .temper_dmm()           same alpha and pi, new tau
+##   .score_dmm(), .score_dmm2()  memberships for rows left out of the fit
+## Engine
+##   .dmm_triplets()      sparse (i, j, x) form of X, row totals, log J_i!/prod X_ij!
+##   .dmm_logdens()       N x K matrix of log P(X_i | alpha_k)       [Holmes p. 4]
+##   .dmm_em()            EM loop: E-step [Eq. 12], pi [Eq. 13], alpha [Eq. 11]
+##   .dmm_update_alpha()  M-step for one alpha_k: Newton on A, then Minka Eq. 55
+##   .dmm_grad_A()        gradient and Hessian of the M-step objective in A
+##   .fit_mm()            multinomial mixture (the A -> Inf limit), initialisation
+##   .new_pulse_dmm(), .new_pulse_dmm2()  tempered U, BIC, ICL, object
+## Helpers
+##   .gsum() block sums | .lse_rows() log-sum-exp | .dmm_simulate() draw from a fit
+##   .gauss_logdens(), .gauss_mstep()  Gaussian channel of .fit_dmm2()
+##
+##
+## ---------------------------------------------------------------------------*
+## C. Workflow
+## ---------------------------------------------------------------------------*
+##  1. get_mosaic_types() resolves n_scale and tau, then .sig_to_counts() turns
+##     each signature row back into pseudo-counts (signature x row total).
+##  2. For every candidate K it calls .fit_dmm() (or .fit_dmm2()). Each start:
+##     k-means on the Hellinger embedding -> multinomial mixture (.fit_mm) ->
+##     test for the multinomial limit -> DMM EM (.dmm_em). Best loglik is kept.
+##  3. .new_pulse_dmm() applies tau AFTER fitting: memberships, BIC and ICL are
+##     tempered; alpha, pi and loglik are not.
+##  4. get_mosaic_types() picks K by ICL (default) from the validity table.
+##  5. Optional: "calibrate" refits B simulated maps (.calibrate_dmm_tau) and
+##     re-tempers the chosen fit (.temper_dmm). If the data were subsampled,
+##     .score_dmm() assigns the remaining rows.
+##
+## Call tree (who calls what). [mosaic.R] / [utils.R] = defined elsewhere.
+##
+## get_mosaic_types()                                         [mosaic.R]
+##  |-- .resolve_n_scale()
+##  |-- .resolve_temperature()
+##  |-- .sig_to_counts()                                       -> X
+##  |-- for K in n_mosaic_types:
+##  |    |-- configuration = NULL:  .fit_dmm(X, K, tau)
+##  |    |    |-- .local_seed()                                [utils.R]
+##  |    |    |-- .dmm_triplets() ............................ .gsum()
+##  |    |    |-- for each start:
+##  |    |    |    |-- stats::kmeans()   (Hellinger embedding)
+##  |    |    |    |-- .fit_mm() ................................ .lse_rows()
+##  |    |    |    |-- .dmm_grad_A()     (multinomial-limit test)
+##  |    |    |    |-- limit:     .dmm_logdens(), .lse_rows()
+##  |    |    |    `-- no limit:  .dmm_update_alpha()  (warm-up M-step)
+##  |    |    |                   .dmm_em()
+##  |    |    |                    |-- .dmm_logdens() ........ .gsum()
+##  |    |    |                    |-- .lse_rows()
+##  |    |    |                    `-- .dmm_update_alpha()
+##  |    |    |                         |-- .dmm_grad_A()
+##  |    |    |                         `-- .gsum()
+##  |    |    `-- .new_pulse_dmm(best) ...... .dmm_logdens(), .lse_rows()
+##  |    |-- configuration given:  .fit_dmm2(X, Y, K, tau, w)
+##  |    |    |-- .local_seed(), .dmm_triplets(), stats::kmeans(), .gauss_mstep()
+##  |    |    |-- EM loop: .dmm_logdens(), .gauss_logdens(), .lse_rows(),
+##  |    |    |            .dmm_update_alpha(), .gauss_mstep()
+##  |    |    `-- .new_pulse_dmm2(best) ..... .dmm_logdens(), .gauss_logdens()
+##  |    `-- .mosaic_cvis_dmm(fit)                              [mosaic.R]
+##  |-- temperature = "calibrate":
+##  |    |-- .calibrate_dmm_tau(final)
+##  |    |    |-- .local_seed()                                 [utils.R]
+##  |    |    `-- for b in 1:B: .dmm_simulate(), .dmm_triplets(), .dmm_em(),
+##  |    |                      .dmm_logdens(), .lse_rows(), .gsum()
+##  |    `-- .temper_dmm(final) ........... .dmm_triplets(), .new_pulse_dmm()
+##  `-- N > sample_size:
+##       |-- .sig_to_counts()   (all rows)
+##       `-- .score_dmm() or .score_dmm2() ... .dmm_triplets(), .dmm_logdens(),
+##                                             (.gauss_logdens()), .lse_rows()
+##
+##
+## ---------------------------------------------------------------------------*
+## D. Holmes et al. (2012) equations used here
+## ---------------------------------------------------------------------------*
+## Throughout the script we refer back to Holmes et al (2012) by their equation
+## numbers, tagged [Holmes Eq. n] in the comments.
+##
+## Notation  Holmes            this file
+##           S taxa            C class pairs (columns of X)
+##           X_ij reads        x_ij pseudo-counts, fractional (Section E4)
+##           J_i               n_i = rowSums(X)  (tr$n)
+##           theta (precision) A = sum(alpha_k)  (fit$concentration)
+##           m (mean)          m = alpha_k / A
+##           E[z_ik]           R[i, k] in EM; U[i, k] after tempering
+##
+## Eq.  1     multinomial likelihood; log J_i!/prod X_ij! is tr$lcoef.
+##            .fit_mm() is a mixture of Eq. 1 terms.
+## Eq.  2     Dirichlet with alpha = theta * m.
+## Eq.  3-4   mixture prior with weights pi_k.
+## p. 4       P(X_i | alpha_k) = B(alpha_k + X_i) / B(alpha_k) * J_i!/prod X_ij!,
+##            B(a) = prod Gamma(a_j) / Gamma(sum a_j). Computed by .dmm_logdens().
+## Eq.  9     evidence P(X | Q) = prod_i sum_k pi_k P(X_i | alpha_k):
+##            sum(.lse_rows(logdens + log pi)) = fit$loglik.
+## Eq. 10     log posterior with Gamma hyperprior. NOT used (Section E1).
+## Eq. 11     expected complete-data objective. .dmm_update_alpha() maximises it
+##            for one k with weights r = E[z_ik], hyperprior terms dropped.
+## Eq. 12     E[z_ik]: R in .dmm_em(); tempered version in .new_pulse_dmm().
+## Eq. 13     pi_k = mean_i E[z_ik]: colMeans(R).
+## Eq. 14-15  Laplace approximation to the evidence for choosing K. NOT used;
+##            BIC and ICL instead (Section E3).
+##
+##
+## ---------------------------------------------------------------------------*
+## E. Where we departs from Holmes et al. (2012)
+## ---------------------------------------------------------------------------*
+## E1 No Gamma hyperprior on alpha (Eq. 5-6): maximum likelihood, not their
+##    maximum posterior estimate. The hyperprior keeps alpha away from 0 and
+##    infinity; here alpha_min and A_max do that as hard bounds.
+## E2 M-step: Holmes minimise -Eq. 11 in lambda = log alpha with BFGS (GSL).
+##    Here: Newton on log A, then the Minka fixed point. Section F.
+## E3 Choice of K: Holmes use the Laplace evidence (Eq. 14) and note that AIC
+##    and BIC "can give misleading results". Here BIC and ICL with tau * loglik,
+##    because overlapping neighbourhoods make loglik a composite likelihood
+##    that counts each edge about 1/tau times (tau = "auto").
+## E4 Counts: Holmes have integer reads. Here x_ij are kernel- and
+##    membership-weighted pseudo-counts, often below 1. lgamma() accepts them,
+##    but the DM "density" is then a weighted pseudo-likelihood, not a pmf.
+## E5 Holmes do not describe initialisation. Here: k-means -> multinomial
+##    mixture -> DMM, and the multinomial mixture is returned unchanged when
+##    no component shows overdispersion (limit = "multinomial").
+## E6 Not in Holmes: the temperature tau and the configuration channel.
+##
+##
+## ---------------------------------------------------------------------------*
+## F. The alpha update: Minka (2000), and why it replaces BFGS
+## ---------------------------------------------------------------------------*
+## Holmes do not use or cite Minka. Their M-step is BFGS on Eq. 11 (p. 5).
+##
+## Objective for component k (Eq. 11 without hyperprior), weights r_i = E[z_ik]:
+##   l(a) = sum_i r_i [ lgamma(A) - lgamma(n_i + A)
+##                      + sum_j ( lgamma(x_ij + a_j) - lgamma(a_j) ) ],  A = sum_j a_j
+## Minka fixed point (Polya distribution, Eq. 55, Appendix B), weighted:
+##   a_j <- a_j * sum_i r_i [psi(x_ij + a_j) - psi(a_j)]
+##              / sum_i r_i [psi(n_i + A)  - psi(A)]
+## It maximises a lower bound on l that touches l at the current a, so it is a
+## minorise-maximise step. Non-negative weights r_i keep the bound term by term.
+##
+## When it is guaranteed not to decrease l:
+##   - the bound on Gamma(A) / Gamma(n_i + A) holds for any n_i > 0;
+##   - the bound on Gamma(x + a) / Gamma(a) (Minka bound 127) needs x >= 1,
+##     and Minka notes that it reverses below 1. Zero cells drop out exactly.
+##   So the guarantee holds when every non-zero x_ij >= 1. With pseudo-counts
+##   below 1 (E4), and after the alpha_min floor or the A_max cap, it is not
+##   guaranteed. Step (i), the Newton step, has no line search and no guarantee.
+##
+## Why the fixed point instead of BFGS:
+##   1. Closed form: no line search, no tuning, no GSL. One step costs
+##      O(non-zero cells), because psi(0 + a) - psi(a) = 0 removes zero cells
+##      and the class-pair signatures are sparse (.dmm_triplets()).
+##   2. Positivity is automatic: a multiplicative update keeps a_j > 0, so the
+##      log reparameterisation Holmes need for BFGS is unnecessary.
+##   3. EM only needs an M-step that raises Eq. 11, not one that maximises it
+##      (generalised EM; Dempster et al. 1977). Two inner steps per EM iteration
+##      are enough; running BFGS to convergence inside every M-step is wasted
+##      work while R is still changing.
+##   4. Its known weakness is slow movement of the precision A when the optimum
+##      is large or infinite (little overdispersion, which large pseudo-count
+##      totals make common). Minka (Section 4.2) calls the precision fixed point
+##      "very slow" and gives second-order updates (Eq. 84-91). Step (i) is that
+##      idea: a safeguarded Newton step in log A with the mean held fixed.
+##
+
 
 #' Convert signatures back to weighted pair counts
 #'
@@ -58,7 +253,7 @@
         cs[ends + 1L] - cs[c(0L, ends[-length(ends)]) + 1L]
 }
 
-## Non-zero triplet form of X: zero cells contribute nothing to either step.
+## Non-zero triplet form of Contact Counts (x): zero cells contribute nothing to either step.
 ## which() returns column-major order, so column blocks are contiguous; `orow` gives row blocks.
 .dmm_triplets <- function(X) {
         nz <- which(X > 0, arr.ind = TRUE)
@@ -67,11 +262,12 @@
         tr$orow  <- order(tr$i, method = "radix")
         tr$rends <- cumsum(tabulate(tr$i, tr$N))
         tr$cends <- cumsum(tabulate(tr$j, tr$C))
-        tr$lcoef <- lgamma(tr$n + 1) - .gsum(lgamma(tr$x + 1)[tr$orow], tr$rends)
+        tr$lcoef <- lgamma(tr$n + 1) - .gsum(lgamma(tr$x + 1)[tr$orow], tr$rends)  # log J_i!/prod X_ij! [Holmes Eq. 1]
         tr
 }
 
 ## N x K matrix of log DM(x_i | alpha_k), multinomial coefficient included.
+## log B(alpha_k + X_i) - log B(alpha_k) + lcoef [Holmes p. 4]; zero cells add 0.
 .dmm_logdens <- function(tr, alpha) {
         K <- nrow(alpha)
         out <- matrix(0, tr$N, K)
@@ -85,17 +281,32 @@
 }
 
 ## Row-wise log-sum-exp via max.col (no apply()).
+## Called bu fit_mm(); .dmm_em(); .new_pulse_dmm(); .fit_dmm(), 
+## .calibrate_dmm_tau(); .score_dmm(), .fit_dmm2(); score_dmm2()
 .lse_rows <- function(L) {
         m <- L[cbind(seq_len(nrow(L)), max.col(L, ties.method = "first"))]
         m + log(rowSums(exp(L - m)))
 }
 
-## Precision gradient (and Hessian) of the weighted DM log-likelihood in A = sum(alpha),
+## Dirichlet precision gradient (and Hessian) of the weighted DM log-likelihood in A = sum(alpha),
 ## mean m fixed. Zero cells contribute nothing, so only the non-zero triplets are summed.
+## If I scale every α_kj by the same factor, keeping the type's mean profile fixed, does the fit get better or worse, and how fast?
+## Returns the first derivative of the type-k log-likelihood with respect to the precision A (and, if hess = TRUE, the second derivative).
 .dmm_grad_A <- function(tr, r, m, A, hess = FALSE, r_min = 1e-8) {
+       
+        # Non-zero cells whose unit belongs to type k with weight > r_min.
+        # Units with r ~ 0 add ~0; skipping them saves time.
         keep <- which(r[tr$i] > r_min)
-        rk <- r[tr$i[keep]]; xk <- tr$x[keep]; mj <- m[tr$j[keep]]; amj <- A * mj
-        rows <- r > r_min; nr <- tr$n[rows]; rr <- r[rows]
+        # Per kept cell: unit weight r_i, count x_ij, mean share m_j, alpha_j = A m_j
+        rk <- r[tr$i[keep]]
+        xk <- tr$x[keep]
+        mj <- m[tr$j[keep]]
+        amj <- A * mj # This is theta *m ((A = theta)) as in Holmes 2012 Eq 2 
+        # Per unit (same r_min filter): total n_i and weight r_i
+        rows <- r > r_min
+        nr <- tr$n[rows]
+        rr <- r[rows]
+        # g = dl/dA: unit term (always < 0) + cell term (always > 0)
         g <- sum(rr * (digamma(A) - digamma(nr + A))) +
                 sum(rk * mj * (digamma(xk + amj) - digamma(amj)))
         if (!hess) return(g)
@@ -104,7 +315,8 @@
         c(g, h)
 }
 
-## M-step for one component, weights r. Each inner step does
+## M-step for one component, weights r = E[z_ik]: raises Holmes Eq. 11 without the
+## hyperprior terms (Holmes use BFGS here; see header, Section F). Each inner step does
 ##  (i) a safeguarded Newton search for the precision A in log A, mean fixed. Newton
 ##      is used only where the likelihood is concave in log A; elsewhere it takes a
 ##      unit step uphill. Far above the optimum the likelihood is convex in log A,
@@ -136,25 +348,56 @@
                 w[keep] <- rk * (digamma(xk + a[jk]) - digamma(a[jk]))
                 num <- .gsum(w, tr$cends)
                 den <- sum(rr * (digamma(nr + A) - digamma(A)))
-                a   <- pmax(a * num / den, alpha_min)
+                a   <- pmax(a * num / den, alpha_min)          # Minka Eq. 55, weighted by r
                 if (sum(a) > A_max) a <- pmax(a * (A_max / sum(a)), alpha_min)
         }
         a
 }
 
-## Multinomial mixture EM: the DMM in the limit A -> Inf. One matrix product per
-## iteration. Used to initialise the DMM and as its exact solution when the data
-## show no overdispersion.
+## Multinomial mixture EM (a mixture of Holmes Eq. 1 terms): the DMM in the limit
+## A -> Inf. Used to initialize the DMM and as it is the exact solution when the
+##  data show no overdispersion.
+## Internals: .lse_rows()
+## Called from: .fit_dmm()
 .fit_mm <- function(X, lab, K, max_iter = 200L, tol = 1e-7) {
-        N <- nrow(X); R <- matrix(0, N, K); R[cbind(seq_len(N), lab)] <- 1
+        
+        # Number of units
+        N <- nrow(X)
+        # responsibility matrix R[i,k] is the probability that unit i belongs to 
+        # type k.
+        R <- matrix(0, N, K)
+        # We start out with a single one in each row. Assigned to the k-means 
+        # types.
+        R[cbind(seq_len(N), lab)] <- 1
+        # Stores the old log likelihood. Is then overwritten by ll.
+        # Initialized with -Inf so the test (if (abs(ll - ll_old)) can't pass. 
         ll_old <- -Inf
+        # EM over max_iter iterations. 
         for (it in seq_len(max_iter)) {
-                Th   <- crossprod(R, X) + 1e-10; Th <- Th / rowSums(Th)
+                
+                # -- M-Step -- 
+                # Type profile matrix: KxC; C is the number of class pairs.
+                # Row k holds the class-pair probabilities of mosaic type k.
+                # + 1e-10 to account for class pairs that never occur. 
+                Th   <- crossprod(R, X) + 1e-10
+                Th <- Th / rowSums(Th)
+                # mixing weight: share of units in k
                 pi_k <- pmax(colMeans(R), .Machine$double.eps)
+                
+                # -- E-step -- 
+                # # X %*% t(log(Th)) - data; rep(log(pi_k), each = N) - prior term. 
                 L    <- X %*% t(log(Th)) + rep(log(pi_k), each = N)
-                lse  <- .lse_rows(L); R <- exp(L - lse); ll <- sum(lse)
+                # unit log-likelihood     
+                lse  <- .lse_rows(L)
+                # update responsibilities; Bayes Rule in logs. 
+                R <- exp(L - lse)
+                # total log-likelihood
+                ll <- sum(lse)
+                # Stop when the relative change in log-likelihood < tol (1e-7),
+                # or after max_iter passes (not reported: this is only a start)
                 if (abs(ll - ll_old) < tol * abs(ll)) break
                 ll_old <- ll
+                
         }
         list(R = R, theta = Th)
 }
@@ -169,12 +412,12 @@
         for (it in seq_len(max_iter)) {
                 L   <- .dmm_logdens(tr, alpha) + rep(log(pi_k), each = tr$N)
                 lse <- .lse_rows(L)
-                R   <- exp(L - lse)
-                trace[it] <- sum(lse)
+                R   <- exp(L - lse)                            # E[z_ik] [Holmes Eq. 12]
+                trace[it] <- sum(lse)                          # log evidence [Holmes Eq. 9]
                 if (it > 1L && abs(trace[it] - trace[it - 1L]) < tol * abs(trace[it])) {
                         converged <- TRUE; break
                 }
-                pi_k <- pmax(colMeans(R), eps)
+                pi_k <- pmax(colMeans(R), eps)                 # [Holmes Eq. 13]
                 for (k in seq_len(nrow(alpha)))
                         alpha[k, ] <- .dmm_update_alpha(tr, R[, k], alpha[k, ],
                                                         alpha_min = alpha_min, A_max = A_max)
@@ -186,7 +429,8 @@
 ## Assemble a pulse_dmm object from untempered EM output (alpha, pi, loglik, trace,
 ## converged, limit). Temperature tau acts after fitting, as a power on each unit's
 ## evidence: U_ik ∝ pi_k DM(x_i | alpha_k)^tau. The criteria get the composite-
-## likelihood magnitude adjustment (Pauli, Racugno & Ventura 2011): BIC uses
+## likelihood magnitude adjustment (Pauli, Racugno & Ventura 2011). BIC and ICL replace
+## the Laplace evidence of Holmes Eq. 14-15 (header, Section E3). BIC uses
 ## tau * loglik, and ICL adds the entropy of the tempered U. loglik stays untempered.
 .new_pulse_dmm <- function(fit, tr, K, tau, colnames_X = NULL, valid = NULL) {
         df  <- if (fit$limit == "multinomial") K * (tr$C - 1L) + (K - 1L) else K * tr$C + (K - 1L)
@@ -233,6 +477,9 @@
 #' @noRd
 .fit_dmm <- function(X, K, n_start = 5L, max_iter = 500L, tol = 1e-5,
                      A_init = 50, alpha_min = 1e-4, A_max = 1e6, tau = 1, seed = NULL) {
+        
+        
+        ## Some Checks for fast and cheap failure.
         X <- as.matrix(X)
         if (any(X < 0, na.rm = TRUE) || anyNA(X)) stop("`X` must be non-negative with no NA.", call. = FALSE)
         if (any(rowSums(X) <= 0)) stop("Every row of `X` needs a positive total.", call. = FALSE)
@@ -244,33 +491,74 @@
                           " distinct row compositions of `X`.", call. = FALSE)
         .local_seed(seed)
         
+        # Turn contact counts into sparse triplett. 
         tr  <- .dmm_triplets(X)
-        H   <- sqrt(X / tr$n)                         # Hellinger embedding for initialisation
+        # Hellinger embedding for initialisation
+        H   <- sqrt(X / tr$n)
         eps <- .Machine$double.eps
         best <- NULL
         
         for (st in seq_len(n_start)) {
-                lab <- if (K == 1L) rep(1L, tr$N) else
-                        stats::kmeans(H, centers = K, nstart = 1L, iter.max = 50L,
+                
+                lab <- if (K == 1L) {
+                        rep(1L, tr$N) 
+                } else {
+                        stats::kmeans(H, 
+                                      centers = K,
+                                      nstart = 1L,
+                                      iter.max = 50L,
                                       algorithm = "MacQueen")$cluster
+                }
+                
+                # Fit mixture model on untransformed contact counts (X not H, H 
+                # only in kmeans). 
                 mm   <- .fit_mm(X, lab, K)
+                # Responsibilities from Multinomial mixture model 
                 R    <- mm$R
+                # Mixture weights 
                 pi_k <- pmax(colMeans(R), eps)
                 
-                ## No overdispersion anywhere: the multinomial mixture is the solution.
-                limit <- all(vapply(seq_len(K), function(k)
-                        .dmm_grad_A(tr, R[, k], mm$theta[k, ], A_max) > 0, logical(1)))
+                ## If there is no overdispersion anywhere, the Multinomial 
+                ## mixture is used as solution. As A -> Inf DM converges to M, because the Dirichlet collapses to its mean. 
+                ## If .dmm_grad_a returns some number > 0 this is the case. 
+                ## If it is the case for all K types, limit turns TRUE and 
+                ## the multinomial is used. 
+                limit <- all(
+                        vapply(seq_len(K), function(k)
+                                # 
+                                .dmm_grad_A(
+                                        tr, 
+                                        R[, k], 
+                                        mm$theta[k, ],
+                                        A_max) > 0, logical(1)
+                               )
+                        )
+                
                 if (limit) {
                         alpha <- pmax(mm$theta * A_max, alpha_min)
                         L <- .dmm_logdens(tr, alpha) + rep(log(pi_k), each = tr$N)
                         lse <- .lse_rows(L)
-                        fit <- list(R = exp(L - lse), alpha = alpha, pi = pi_k, loglik = sum(lse),
-                                    trace = sum(lse), converged = TRUE)
+                        fit <- list(
+                                R         = exp(L - lse), 
+                                alpha     = alpha, 
+                                pi        = pi_k, 
+                                loglik    = sum(lse),
+                                trace     = sum(lse), 
+                                converged = TRUE
+                                )
                 } else {
+                        # Keep each type's mean profile. 
                         alpha <- pmax(mm$theta * A_init, alpha_min)
+                        # For each type, run one M-step. 
                         for (k in seq_len(K))
-                                alpha[k, ] <- .dmm_update_alpha(tr, R[, k], alpha[k, ],
-                                                                alpha_min = alpha_min, A_max = A_max)
+                                alpha[k, ] <- .dmm_update_alpha(
+                                        tr, 
+                                        R[, k],
+                                        alpha[k, ],
+                                        alpha_min = alpha_min, 
+                                        A_max = A_max
+                                        )
+                        # Here we fit the DMM model. 
                         fit <- .dmm_em(tr, alpha, pi_k, max_iter = max_iter, tol = tol,
                                        alpha_min = alpha_min, A_max = A_max)
                 }
@@ -410,7 +698,7 @@ print.pulse_dmm <- function(x, ...) {
         for (k in seq_len(K)) {
                 Z <- sweep(Y, 2, mu[k, ])^2
                 out[, k] <- -0.5 * (rowSums(sweep(Z, 2, s2[k, ], "/")) +
-                                    sum(log(2 * pi * s2[k, ])))
+                                            sum(log(2 * pi * s2[k, ])))
         }
         out
 }
@@ -453,18 +741,20 @@ print.pulse_dmm <- function(x, ...) {
         if (!is.numeric(w) || length(w) != 1L || !is.finite(w) || w <= 0)
                 stop("The configuration weight must be one positive number.", call. = FALSE)
         .local_seed(seed)
-
+        
         tr <- .dmm_triplets(X)
         N  <- tr$N; eps <- .Machine$double.eps
         s2_min <- pmax(1e-3 * apply(Y, 2, stats::var), 1e-8)
-
+        
         ## Initialisation embeddings, each block scaled to total variance 1.
         H  <- sqrt(X / tr$n)
         Hs <- H / sqrt(max(sum(apply(H, 2, stats::var)), eps))
-        Ys <- scale(Y); Ys[!is.finite(Ys)] <- 0; Ys <- Ys / sqrt(ncol(Y))
+        Ys <- scale(Y)
+        Ys[!is.finite(Ys)] <- 0
+        Ys <- Ys / sqrt(ncol(Y))
         emb <- list(both = cbind(Hs, Ys), conf = Ys, comp = Hs)
         n_dist <- function(M) nrow(unique(round(M, 10)))
-
+        
         best <- NULL
         for (st in seq_len(n_start)) {
                 E <- emb[[c("both", "conf", "comp")[min(st, 3L)]]]
@@ -480,7 +770,7 @@ print.pulse_dmm <- function(x, ...) {
                 trace <- numeric(0); converged <- FALSE
                 for (it in seq_len(max_iter)) {
                         ld <- .dmm_logdens(tr, alpha); lg <- .gauss_logdens(Y, gm$mu, gm$s2)
-                        L  <- ld + (w / tau) * lg + rep(log(pi_k), each = N)
+                        L  <- ld + (w / tau) * lg + rep(log(pi_k), each = N)  # Holmes Eq. 12 + Gaussian channel
                         lse <- .lse_rows(L); R <- exp(L - lse)
                         trace[it] <- sum(lse)
                         if (it > 1L && abs(trace[it] - trace[it - 1L]) < tol * abs(trace[it])) {

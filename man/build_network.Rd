@@ -180,28 +180,49 @@ every chunk must share one CRS; a mismatch is a hard error.
 }
 
 \examples{
-\dontrun{
-library(sf)
+# --- In-memory mode (pulse_grid: 300 cells of 1 km, EPSG:3035) ---
+network <- build_network(pulse_grid, verbose = FALSE)
+network$graph
+igraph::ecount(network$graph)
 
-# --- In-memory mode ---
-polys   <- st_read("my_polygons.shp")
-network <- build_network(polys)
-plot(network$graph)
+# Queen contiguity also links cells that only touch at a corner
+queen <- build_network(pulse_grid, queen = TRUE, verbose = FALSE)
+igraph::ecount(queen$graph)
 
-# Queen contiguity, no auto-connection of islands
-network <- build_network(polys, queen = TRUE, connect_islands = FALSE)
+# Require at least 500 m of shared boundary (metres, because the CRS is
+# projected): this drops the corner-only links. Slow on large inputs, so
+# shown on a 3 x 3 corner of the grid.
+xy     <- sf::st_coordinates(sf::st_centroid(sf::st_geometry(pulse_grid)))
+corner <- pulse_grid[xy[, 1] < min(xy[, 1]) + 3000 &
+                     xy[, 2] < min(xy[, 2]) + 3000, ]
+igraph::ecount(build_network(corner, queen = TRUE, verbose = FALSE)$graph)
+igraph::ecount(build_network(corner, queen = TRUE, min_shared_length = 500,
+                             verbose = FALSE)$graph)
 
-# Only count neighbours sharing at least 50 m of boundary (projected CRS)
-network <- build_network(polys, min_shared_length = 50)
+# --- Chunked mode: polygons split across GeoParquet files ---
+if (requireNamespace("sfarrow", quietly = TRUE) &&
+    requireNamespace("arrow", quietly = TRUE)) {
+  dir <- file.path(tempdir(), "pulse_chunks")
+  dir.create(dir, showWarnings = FALSE)
+  x     <- sf::st_coordinates(sf::st_centroid(sf::st_geometry(pulse_grid)))[, 1]
+  west  <- x < stats::median(x)
+  files <- file.path(dir, c("west.parquet", "east.parquet"))
+  sfarrow::st_write_parquet(pulse_grid[west, ], files[1])
+  sfarrow::st_write_parquet(pulse_grid[!west, ], files[2])
 
-# --- Chunked mode across multiple GeoParquet files ---
-files   <- list.files("data/chunks", pattern = "\\\\.parquet$", full.names = TRUE)
-network <- build_network(files, chunked = TRUE,
-                              return_combined_polygons = TRUE)
+  chunked <- build_network(files, chunked = TRUE,
+                           return_combined_polygons = TRUE, verbose = FALSE)
+  igraph::ecount(chunked$graph)   # edges across the two files are found too
 
-# Chunked mode with paired environmental control files
-env_files <- list.files("data/env", pattern = "\\\\.parquet$", full.names = TRUE)
-network   <- build_network(files, chunked = TRUE, control_paths = env_files)
+  # Keep only polygons listed in a control file (here: drop every 10th ID)
+  keep_file <- file.path(dir, "keep.parquet")
+  arrow::write_parquet(data.frame(ID = pulse_grid$ID[pulse_grid$ID \%\% 10 != 0]),
+                       keep_file)
+  filtered <- build_network(files, chunked = TRUE,
+                            control_paths = rep(keep_file, 2), verbose = FALSE)
+  igraph::vcount(filtered$graph)
+
+  unlink(dir, recursive = TRUE)
 }
 
 }

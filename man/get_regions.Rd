@@ -196,13 +196,22 @@ by \code{\link{tune_regions}}; otherwise one ensemble and one consensus are
 computed.
 }
 \examples{
-\dontrun{
-library(igraph)
-g <- make_lattice(c(15, 15))
-E(g)$weight <- runif(ecount(g))
-res <- get_regions(g, regions_per_partition = c(10, 20), final_regions = c(3, 4),
-                   N_tree = 30, seed = 1, cut_rule = "propensity", refine_boundary=FALSE)
-table(res$hard_labels)
+g <- build_network(pulse_grid, verbose = FALSE)
+g <- add_edge_weight(g, id_col = "ID", variables = c("temp", "prec"),
+                     verbose = FALSE)
+
+# One configuration: no tuning, runs in seconds
+res <- get_regions(g, final_regions = 3, N_tree = 30, seed = 1,
+                   verbose = FALSE)
+res
+# pulse_grid has three planted regions; compare with the fit
+table(fitted = res$hard_labels, planted = pulse_grid$true_region)
+
+\donttest{
+# Candidate vectors trigger tuning; best configuration chosen by Borda count
+tuned <- get_regions(g, final_regions = 2:4, N_tree = 30, stability_B = 3,
+                     seed = 1, verbose = FALSE)
+tuned$hard_labels |> table()
 }
 
 }
