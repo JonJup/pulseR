@@ -1,0 +1,11 @@
+.git
+.Rproj.user
+*.Rproj
+*.patch
+*.rds
+!inst/**/*.rds
+!tests/**/*.rds
+!data/*.rda
+revdep
+docs
+.github
