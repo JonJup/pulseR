@@ -12,6 +12,7 @@ suggest_regions(
   regions_per_partition = NULL,
   k_base = NULL,
   B = 19,
+  null_trend = 0,
   coarse = NULL,
   rule = c("gap_global", "merge", "slope", "composite", "stab_norm"),
   alpha = 0.05,
@@ -54,6 +55,10 @@ suggest_regions(
 \item{B}{Null replicates. Default 19 (smallest p-value 0.05). 0 skips the
 null; \code{gap_global}, \code{gap}, \code{merge} and \code{stab_norm}
 are then \code{NA}.}
+
+\item{null_trend}{Integer \eqn{\ge 0}. Leading Moran's eigenvectors held 
+fixed in every null replicate (see Details). Default 0: all randomized. As
+in \code{\link{compute_null_baseline}}.}
 
 \item{coarse}{\code{NULL} (default: full pipeline up to
 \code{spectral_max} units, 500 superpixels above) or the number of
@@ -160,17 +165,25 @@ scored on the same ensemble. Path partitions are not boundary-refined below
 
 \section{Null model}{
 
-Each null replicate randomises the environment matrix by spectral
-randomisation (Wagner and Dray 2015): every column is expanded on the
+Each null replicate randomizes the environment matrix by spectral
+randomization (Wagner and Dray 2015): every column is expanded on the
 Moran eigenvectors of the graph, and the coefficients get random signs,
 the same signs for every column. This keeps each column's mean, variance
 and Moran's I, and the covariances between columns, but removes the
 arrangement. The replicate then reruns the same pipeline (trees, ensemble,
-base consensus, path). Smooth gradients without discrete regions are
-therefore part of the null and do not count as evidence for more regions.
+base consensus, path). The null keeps each column's spatial spectrum but not 
+its phase. A smooth monotone gradient is therefore not part of the null: its
+randomized versions are patchy fields with the same spectrum, which
+contiguous regions fit less well, so \code{CH_FIT} can reject for a
+gradient without discrete regions (\code{STAB} did not in simulations).
+To hold a broad trend fixed, set \code{null_trend}: the projection of
+\code{env} on the first \code{null_trend} Moran eigenvectors (the
+broadest patterns) is the same in every replicate, and only the rest is
+randomized. This removes gradients from the test, but also part of any
+broad regional signal, so power falls as \code{null_trend} grows.
 A row permutation would destroy all spatial autocorrelation, and on data
-with spatially structured within-region variation it favours the largest
-candidate \eqn{k}. The randomisation needs a dense eigendecomposition, so
+with spatially structured within-region variation it favors the largest
+candidate \eqn{k}. The randomization needs a dense eigendecomposition, so
 it runs on at most \code{spectral_max} units (see Large N).
 }
 

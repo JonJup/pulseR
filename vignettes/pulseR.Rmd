@@ -1,0 +1,316 @@
+---
+title: "Getting started with pulseR"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with pulseR}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>",
+                      fig.width = 7, fig.height = 4.5, dpi = 72)
+has_gg <- requireNamespace("ggplot2", quietly = TRUE)
+# The calibration chunks (tuning, k suggestion, null baseline) take a few
+# minutes. They are shown but not run unless PULSER_VIGNETTE_FULL=true.
+full <- identical(Sys.getenv("PULSER_VIGNETTE_FULL"), "true")
+```
+
+pulseR builds a three-level spatial typology from a map of units (polygons
+or grid cells) and a table of predictors:
+
+| Level | Output | Method | Function |
+|---|---|---|---|
+| 1 | Contiguous regions | Ensemble of spanning-tree partitions, consensus by salso | `get_regions()` |
+| 2 | Local types within each region | Membership-weighted Gaussian mixtures | `get_local_types()` |
+| 2b | Meta-types shared across regions | Merge local types by density overlap | `get_meta_types()` |
+| 3 | Mosaic types | Mixture model on neighbourhood co-occurrence signatures | `get_mosaic_types()` |
+
+Every level returns graded memberships as well as hard labels. This vignette
+runs the whole pipeline on the bundled `pulse_grid` data set.
+
+```{r library}
+library(pulseR)
+```
+
+## The example data
+
+`pulse_grid` is a 20 x 15 grid of 1 km cells with planted structure: three
+regions (signal in `temp`), two local types shared across regions (signal in
+`prec`), and local-type proportions that differ between regions. The columns
+`true_region` and `true_local` hold the planted labels. Columns named
+`true_*` are never used as predictors unless you name them.
+
+```{r data}
+pulse_grid
+```
+
+## Step 1: build the network
+
+Units that share a boundary become neighbours. The `ID` column is stored on
+the graph as `polygon_id`; every later step matches rows by this ID, never by
+row position.
+
+```{r network}
+net <- build_network(pulse_grid, verbose = FALSE)
+g   <- add_edge_weight(net, variables = c("temp", "prec"), verbose = FALSE)
+g
+```
+
+`add_edge_weight()` standardises the predictors, sets each edge weight to the
+Euclidean distance between its two units, and stores the predictor matrix on
+the graph. Level 1 cuts trees on that stored matrix.
+
+Islands and topology gaps are joined by *bridge* edges
+(`connect_islands = TRUE`). Bridges are flagged, penalised by their length,
+and excluded from Level 3 neighbourhoods.
+
+## Step 2: regions (Level 1)
+
+You choose the number of regions. `N_tree` is the ensemble size; 50 is enough
+for a demonstration, use a few hundred for real analyses.
+
+```{r regions}
+reg <- get_regions(g, final_regions = 3, N_tree = 50, seed = 1, verbose = FALSE)
+reg
+```
+
+What happens inside:
+
+1. `N_tree` spanning trees are sampled from the graph with perturbed edge
+   weights.
+2. Each tree is cut into `regions_per_partition` contiguous pieces (default:
+   three times `final_regions`). Each cut maximises the drop in
+   within-piece sum of squares, drawn at random with strength
+   `weight_exponent`.
+3. salso finds the consensus partition with `final_regions` regions. Regions
+   that fall apart are repaired, and boundary units are moved where that
+   lowers the within-region sum of squares without breaking contiguity.
+
+`reg$memberships` holds the composition matrix: for each unit, the share of
+its ensemble piece-mates that belong to each consensus region. Rows sum to 1.
+
+```{r memberships}
+head(round(reg$memberships, 2))
+summary(reg$fit$margin)
+```
+
+The *margin* (highest minus second-highest membership) is near 0 at region
+boundaries and near 1 in region cores.
+
+**Memberships are not probabilities.** They show how consistently the
+ensemble places a unit, not the probability that its label is wrong. Use them
+to rank units by ambiguity and to map transition zones.
+
+```{r map-regions, eval = has_gg}
+plot_regions(reg, "map", geom = net$polygons)
+plot_regions(reg, "transition", geom = net$polygons, margin = 0.1)
+```
+
+`net$polygons` is the cleaned geometry that `build_network()` used, so its
+rows are in graph vertex order.
+
+## Step 3: local types (Level 2)
+
+One weighted Gaussian mixture is fitted per region. Each unit enters a
+region's fit weighted by its membership in that region, so boundary units
+inform both neighbouring regions. The number of types and the covariance
+model are chosen per region by weighted BIC.
+
+```{r local}
+loc <- get_local_types(pulse_grid, regions = reg, units = g,
+                       variables = c("temp", "prec"), n_local_types = 1:4)
+loc
+```
+
+`units = g` tells the function to match `pulse_grid` rows to the regions by
+ID. Without it, rows are matched by position, which silently gives wrong
+types if the table was sorted or filtered after the network was built.
+
+A unit's local-type membership is its region membership times its
+within-region type probability. Local types therefore never change the
+regions.
+
+## Step 4: meta-types (Level 2b)
+
+A local type belongs to exactly one region, so a map of local types also
+encodes the region map. `get_meta_types()` merges local types from different
+regions whose fitted densities overlap, so that recurring types get one
+label everywhere.
+
+```{r meta}
+n_lt <- nrow(loc$key)                      # number of local types
+met  <- get_meta_types(loc, n_meta_types = 2:min(4, n_lt - 1), seed = 1)
+met
+tabulate_meta_regions(met)
+```
+
+A useful meta-type occurs in several regions. The printed ARI between
+meta-types and regions should be low.
+
+## Step 5: mosaic types (Level 3)
+
+Level 3 describes what surrounds each unit. For every unit, the
+*signature* is the co-occurrence of meta-types over neighbouring pairs within
+`k_order` steps on the graph. A Dirichlet-multinomial mixture then groups
+units with similar signatures.
+
+```{r mosaic}
+mi  <- as_mosaic_input(met)
+sig <- compute_all_signatures(mi, g, k_order = 2, verbose = FALSE)
+mos <- get_mosaic_types(sig, n_mosaic_types = 2:5, seed = 1, verbose = FALSE)
+mos
+mos$validity[, c("k", "ICL", "R2_JS", "n_empty")]
+```
+
+The number of mosaic types is chosen by ICL. Mosaic memberships are posterior
+type probabilities, tempered for the overlap of neighbourhoods (each edge
+appears in many neighbourhoods). Read them as "which type, and how
+confidently".
+
+Two choices matter most:
+
+- **`k_order`** sets the window size. Too small and signatures are noisy;
+  too large and every window looks like the study-area average.
+  `check_k_order()` compares several orders.
+- **The input level.** Build signatures on meta-types, as here. Signatures
+  on local types encode region identity, and the mosaic level then tends to
+  reproduce the region map.
+
+The printed *saturation* is the share of signature pairs at the distance
+ceiling. Above about 0.3, the signatures barely overlap and any partition is
+close to arbitrary.
+
+## All levels together
+
+```{r all-levels, eval = has_gg, fig.height = 7}
+plot_all_levels(regions = reg, local = loc, meta = met, mosaic = mos,
+                geom = net$polygons)
+plot_margin(regions = reg, local = loc, meta = met, mosaic = mos)
+```
+
+Region and local-type panels share one palette, so the nesting is visible.
+Meta-type and mosaic panels use their own palettes, because they are not
+nested in the regions.
+
+## Comparing with another typology
+
+`crosswalk_types()` compares any level with an existing typology on the same
+units: an agency classification, an ecoregion map, or another pulseR run.
+Here the planted labels serve as the external typology.
+
+```{r crosswalk}
+truth <- sf::st_drop_geometry(pulse_grid)[, c("ID", "true_region", "true_local")]
+
+cw_reg <- crosswalk_types(reg, truth, label = "true_region", units = g)
+cw_reg
+```
+
+```{r crosswalk-more}
+ami <- function(cw) cw$agreement$crisp[cw$agreement$index == "AMI"]
+c(regions     = ami(cw_reg),
+  meta_types  = ami(crosswalk_types(met, truth, "true_local",  units = g)),
+  mosaic      = ami(crosswalk_types(mos, truth, "true_region", units = g)))
+```
+
+Meta-types are compared with the planted local types. In `pulse_grid` the
+local-type proportions differ between regions, so the mosaic types are
+expected to follow the planted regions.
+
+```{r crosswalk-plot, eval = has_gg}
+plot_crosswalk(cw_reg, what = "matrix")
+```
+
+Crisp AMI is the headline index. Fuzzy indices show how much boundary units
+change it.
+
+## Choosing the number of regions
+
+`final_regions` is your decision. pulseR offers three aids. The chunks below
+are not run when the vignette is built; each takes a few minutes on this
+grid.
+
+**Tuning.** Several values of `final_regions` (or of `N_tree`,
+`weight_exponent`, `regions_per_partition`) trigger `tune_regions()`.
+Configurations are ranked by a Borda vote over `CH_FIT` (pseudo-F of the
+regions on the predictors) and `STAB` (agreement between consensus fits on
+two disjoint halves of the ensemble).
+
+```{r tuning, eval = full}
+reg_t <- get_regions(g, final_regions = 2:5, N_tree = 50, stability_B = 5,
+                     seed = 1, verbose = FALSE)
+reg_t$tuning_log[, c("final_regions", "CH_FIT", "STAB", "score")]
+```
+
+**Suggestion against a spatial null** (experimental). `suggest_regions()`
+builds one nested path of partitions and compares how fast the within-region
+sum of squares falls with the same path on randomised data. The randomisation
+keeps each predictor's spatial autocorrelation, so smooth gradients alone do
+not count as regions.
+
+```{r suggest, eval = full}
+s <- suggest_regions(g, k_range = 2:6, N_tree = 50, B = 19, seed = 1,
+                     verbose = FALSE)
+s
+s$support[, c("k", "gap", "gap_se", "in_gap_set", "merge_p")]
+```
+
+Read the `support` table, not only `s$k`. In simulations the default rule
+was exact or within one region at moderate to strong signal, and tended to
+suggest too few regions when boundaries were weak or graded.
+
+**Null baseline for a fitted k.** `compute_null_baseline()` asks whether a
+fit beats data that are as spatially smooth but have no discrete regions.
+Use the same ensemble settings as the observed fit.
+
+```{r null, eval = full}
+nb <- compute_null_baseline(g, final_regions = 3, N_tree = 50, B = 19,
+                            observed = reg, seed = 1, verbose = FALSE)
+nb$summary[nb$summary$criterion %in% c("CH_FIT", "STAB"),
+           c("criterion", "observed", "null_mean", "excess", "p")]
+```
+
+`B = 19` is the minimum for a test at the 5% level.
+
+## Edge weights from another model
+
+Edge weights do not have to come from `add_edge_weight()`. Any graph with a
+numeric `weight` edge attribute works. Store the predictor matrix with
+`set_env()` so the default cut rule and boundary refinement can use it. For
+weights from a generalised dissimilarity model (GDM), store the
+I-spline-transformed predictors with `scale = FALSE`.
+
+```{r byo-weights, eval = FALSE}
+g_own <- set_env(g_own, env = my_predictors, variables = my_vars, scale = FALSE)
+reg   <- get_regions(g_own, final_regions = 6, N_tree = 300, seed = 1)
+```
+
+`compute_null_baseline()` and `suggest_regions()` need weights that are
+Euclidean distances on the stored matrix, so they do not apply to GDM
+weights. See `?set_env`.
+
+## Scaling up
+
+- **Data larger than memory:** `build_network(chunked = TRUE)` and
+  `add_edge_weight(chunked = TRUE)` read GeoParquet chunks.
+- **Large N:** above `large_n_threshold` units (default 20 000), the
+  consensus runs on a sample of `sample_size` units and the rest are
+  assigned and refined. `suggest_regions()` switches to superpixels above
+  `spectral_max` units.
+- **Reproducibility:** every function with a `seed` argument restores your
+  RNG state on exit.
+- **Projected CRS:** distances, snapping and bridge lengths use the units of
+  the CRS. Project geographic coordinates first.
+
+## Summary
+
+```{r summary-code, eval = FALSE}
+net <- build_network(units_sf)
+g   <- add_edge_weight(net, variables = vars)
+reg <- get_regions(g, final_regions = k, N_tree = 300, seed = 1)
+loc <- get_local_types(units_sf, regions = reg, units = g, variables = vars)
+met <- get_meta_types(loc)
+sig <- compute_all_signatures(as_mosaic_input(met), g, k_order = 2)
+mos <- get_mosaic_types(sig, seed = 1)
+crosswalk_types(reg, external_typology, label = "type", units = g)
+```

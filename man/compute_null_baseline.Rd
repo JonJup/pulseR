@@ -19,6 +19,7 @@ compute_null_baseline(
   refine_boundary = TRUE,
   min_size = 5,
   B = 19,
+  null_trend = 0,
   stability_B = 10,
   stability_k = NULL,
   observed = NULL,
@@ -48,6 +49,9 @@ ensemble configuration under test (e.g. \code{tune_regions()$best_config}).}
 \item{size_influence, target_edge_turnover, cut_rule, refine_boundary, min_size}{As in \code{\link{get_regions}}; use the values of the observed run.}
 
 \item{B}{Integer. Null replicates. Default 19.}
+
+\item{null_trend}{Integer \eqn{\ge 0}. Leading Moran's eigenvectors held 
+fixed in every null replicate (see Details). Default 0: all randomized.}
 
 \item{stability_B}{Integer. Random splits for \code{STAB}; use the value of
 the observed run.}
@@ -126,7 +130,16 @@ Edge weights are recomputed as Euclidean distance on \code{env}
   attainable p-value is \eqn{1 / (B + 1)}; \code{B = 19} is the minimum for
   a 5\% test.
   
-  Smooth gradients without discrete regions are therefore part of the null. 
+  The null keeps each column's spatial spectrum but not its phase. A
+  smooth monotone gradient is therefore not part of the null: its
+  randomised versions are patchy fields with the same spectrum, which
+  contiguous regions fit less well, so \code{CH_FIT} can reject for a
+  gradient without discrete regions (\code{STAB} did not in simulations).
+  To hold a broad trend fixed, set \code{null_trend}: the projection of
+  \code{env} on the first \code{null_trend} Moran eigenvectors (the
+  broadest patterns) is the same in every replicate, and only the rest is
+  randomised. This removes gradients from the test, but also part of any
+  broad regional signal, so power falls as \code{null_trend} grows.
 
   The tree noise multiplier \eqn{\eta} is calibrated to
   \code{target_edge_turnover} on the first replicate and reused for the

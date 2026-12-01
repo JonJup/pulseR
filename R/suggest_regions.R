@@ -49,17 +49,25 @@
 #' \code{k_base}; they are for choosing \eqn{k}, not for mapping.
 #'
 #' @section Null model:
-#' Each null replicate randomises the environment matrix by spectral
-#' randomisation (Wagner and Dray 2015): every column is expanded on the
+#' Each null replicate randomizes the environment matrix by spectral
+#' randomization (Wagner and Dray 2015): every column is expanded on the
 #' Moran eigenvectors of the graph, and the coefficients get random signs,
 #' the same signs for every column. This keeps each column's mean, variance
 #' and Moran's I, and the covariances between columns, but removes the
 #' arrangement. The replicate then reruns the same pipeline (trees, ensemble,
-#' base consensus, path). Smooth gradients without discrete regions are
-#' therefore part of the null and do not count as evidence for more regions.
+#' base consensus, path). The null keeps each column's spatial spectrum but not 
+#' its phase. A smooth monotone gradient is therefore not part of the null: its
+#' randomized versions are patchy fields with the same spectrum, which
+#' contiguous regions fit less well, so \code{CH_FIT} can reject for a
+#' gradient without discrete regions (\code{STAB} did not in simulations).
+#' To hold a broad trend fixed, set \code{null_trend}: the projection of
+#' \code{env} on the first \code{null_trend} Moran eigenvectors (the
+#' broadest patterns) is the same in every replicate, and only the rest is
+#' randomized. This removes gradients from the test, but also part of any
+#' broad regional signal, so power falls as \code{null_trend} grows.
 #' A row permutation would destroy all spatial autocorrelation, and on data
-#' with spatially structured within-region variation it favours the largest
-#' candidate \eqn{k}. The randomisation needs a dense eigendecomposition, so
+#' with spatially structured within-region variation it favors the largest
+#' candidate \eqn{k}. The randomization needs a dense eigendecomposition, so
 #' it runs on at most \code{spectral_max} units (see Large N).
 #'
 #' @section Rules:
@@ -122,6 +130,9 @@
 #' @param B Null replicates. Default 19 (smallest p-value 0.05). 0 skips the
 #'   null; \code{gap_global}, \code{gap}, \code{merge} and \code{stab_norm}
 #'   are then \code{NA}.
+#' @param null_trend Integer \eqn{\ge 0}. Leading Moran's eigenvectors held 
+#'   fixed in every null replicate (see Details). Default 0: all randomized. As
+#'   in \code{\link{compute_null_baseline}}.
 #' @param coarse \code{NULL} (default: full pipeline up to
 #'   \code{spectral_max} units, 500 superpixels above) or the number of
 #'   superpixels, between \code{k_base} and \code{min(N, spectral_max)}.
@@ -221,6 +232,7 @@ suggest_regions <- function(graph,
                             regions_per_partition = NULL,
                             k_base                = NULL,
                             B                     = 19,
+                            null_trend            = 0,
                             coarse                = NULL,
                             rule                  = c("gap_global", "merge", "slope",
                                                       "composite", "stab_norm"),
@@ -345,11 +357,12 @@ suggest_regions <- function(graph,
     } else {
       .moran_basis(.region_adjacency_matrix(path$region))
     }
+    null_trend <- .check_null_trend(null_trend, ncol(U))
     eta_null <- NULL
     for (b in seq_len(B)) {
       if (verbose) message(sprintf("Null replicate %d / %d ...", b, B))
       if (is.null(coarse)) {
-        X_b <- .spectral_randomise(X, U)
+        X_b <- .spectral_randomise(X, U, null_trend)
         g_b <- graph
         igraph::E(g_b)$weight <- .edge_weights_from_env(graph, X_b)
         g_b <- igraph::set_graph_attr(g_b, "env", X_b)
@@ -369,7 +382,7 @@ suggest_regions <- function(graph,
       } else {
         rg  <- path$region
         M   <- rg$S / rg$n
-        M_b <- .spectral_randomise(M, U)
+        M_b <- .spectral_randomise(M, U, null_trend)
         p   <- .ward_path(rg$pairs, rg$n, M_b * rg$n, rg$W_within)
         pb  <- list(p = p, s = NULL)
       }
@@ -396,9 +409,15 @@ suggest_regions <- function(graph,
     null = list(W = W0, h = H0, stab = S0, type = "spectral", n_fail = n_fail),
     random = rnd,
     settings = list(k_range = k_range, k_base = k_base, regions_per_partition = rpp,
-                    N_tree = N_tree, B = B, null = "spectral", coarse = coarse, rule = rule,
-                    alpha = alpha, stability_B = stability_B,
-                    null_stability_B = null_stability_B, n_random = n_random,
+                    N_tree = N_tree, B = B, 
+                    null = if (null_trend > 0) sprintf("spectral, trend %d", null_trend) else "spectral",
+                    null_trend = null_trend,
+                    coarse = coarse, 
+                    rule = rule,
+                    alpha = alpha, 
+                    stability_B = stability_B,
+                    null_stability_B = null_stability_B,
+                    n_random = n_random,
                     weight_exponent = weight_exponent, cut_rule = cut_rule,
                     refine_base = refine_base, min_size = min_size, n_boot = n_boot,
                     N = N),
@@ -816,15 +835,30 @@ suggest_regions <- function(graph,
 
 #' Spectral randomisation: random signs on the Moran coefficients, the same
 #' sign for every column. Keeps column means, variances, covariances and
-#' Moran's I exactly.
+#' Moran's I exactly. U is ordered by decreasing Moran eigenvalue, so its
+#' first columns are the broadest patterns; the first `n_trend` keep their
+#' sign, so that part of X (its trend) is identical in every replicate.
+#' The same number of signs is drawn for any n_trend, so replicates with
+#' different n_trend use the same RNG stream.
 #' @keywords internal
 #' @noRd
-.spectral_randomise <- function(X, U) {
+.spectral_randomise <- function(X, U, n_trend = 0L) {
   mu <- colMeans(X)
   Xc <- X - rep(mu, each = nrow(X))
   Cf <- crossprod(U, Xc)
   s  <- sample(c(-1, 1), nrow(Cf), replace = TRUE)
+  if (n_trend > 0L) s[seq_len(n_trend)] <- 1
   U %*% (s * Cf) + rep(mu, each = nrow(X))
+}
+
+#' @keywords internal
+#' @noRd
+.check_null_trend <- function(null_trend, n_basis) {
+  if (!is.numeric(null_trend) || length(null_trend) != 1L || is.na(null_trend) ||
+      null_trend < 0 || null_trend != round(null_trend) || null_trend >= n_basis)
+    stop(sprintf("`null_trend` must be one whole number from 0 to %d.", n_basis - 1L),
+         call. = FALSE)
+  as.integer(null_trend)
 }
 
 # --------------------------------------------------------------------------- *
