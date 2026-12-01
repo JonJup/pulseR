@@ -1,0 +1,487 @@
+---
+title: "Choosing and checking the number of regions"
+---
+
+```{r setup-article, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7.5,
+                      fig.height = 3.6, dpi = 96)
+knitr::read_chunk("precompute-choosing-k.R")
+
+# Slow steps run once in precompute-choosing-k.R. Paths are relative to
+# vignettes/articles/.
+pc_file <- Sys.getenv("CHOOSING_K_RDS", "precomputed/choosing-k.rds")
+if (!file.exists(pc_file))
+  stop("Run precompute-choosing-k.R first; see the header of that script.")
+pc <- readRDS(pc_file)
+
+# Chart ink and series colours (validated reference palette, light surface).
+col_ch   <- "#257de0"   # CH_FIT
+col_st   <- "#f47230"   # STAB
+ink1     <- "#191919"
+ink2     <- "#666666"
+grid_col <- "#e7e7e7"
+axis_col <- "#c2c2c2"
+base_par <- function(...) par(mar = c(4, 4.4, 2, 1), las = 1, col.axis = ink2,
+                              col.lab = ink2, col.main = ink1, fg = axis_col,
+                              cex.axis = 0.85, bty = "l", ...)
+fmt <- function(x, d = 3) formatC(x, format = "f", digits = d)
+```
+
+The number of regions, `k`, is the one input that pulseR cannot get from the
+data for free. `get_regions()` needs `final_regions`, and a reviewer will ask
+where it came from. This article shows how to choose `k`, how to check the
+choice, and where the criteria behind both can mislead.
+
+Four functions answer four different questions. None of them returns "the true
+`k`".
+
+| Question | Function | Cost | What it cannot tell you |
+|---|---|---|---|
+| Does the data or the ensemble setting decide how many regions come out? | `check_native_regions()` | Seconds to minutes | Which `k` is right. It has no null model. |
+| Which candidate `k` fits best? | `tune_regions()` (or `get_regions()` with several `final_regions`) | Minutes | Whether any `k` beats no structure. |
+| Does a fit beat data with no regions? | `compute_null_baseline()` | `B` times one tuning pass | How many regions there are. |
+| Which `k` does the data support? | `suggest_regions()` | `B` pipeline reruns | Anything for edge weights that are not Euclidean distances (for example GDM). Experimental. |
+
+Run them in this order. Each step is cheaper than the next, and each can stop
+the analysis early.
+
+## How this article was built
+
+The chunks show the code that produced each result. The slow steps ran once on
+`r pc$meta$date` with pulseR `r pc$meta$pulseR` (`r pc$meta$R`), and the
+results are read from a file. The settings were:
+
+```{r settings, eval = FALSE}
+```
+
+`B = 19` is the smallest number of null replicates that allows a test at the 5%
+level, because the smallest attainable p-value is `1 / (B + 1)`. Use more for
+anything you report.
+
+## Set up
+
+`pulse_grid` has three planted regions, so the right answer is known. Trees are
+sampled once and reused by every function below. Differences between results
+then come from the method, not from different random trees.
+
+```{r setup, eval = FALSE}
+```
+
+## 0. Is the ensemble large enough?
+
+Do this first. CH_FIT, STAB and the null all depend on `N_tree`, and a small
+ensemble understates STAB. `check_ensemble_size()` builds two consensus
+partitions from disjoint halves of the ensemble at growing sizes and compares
+them with the adjusted Rand index (ARI). Run it at the largest `k` you intend to
+report, because convergence at one `k` does not imply it at another.
+
+```{r ensemble-size, eval = FALSE}
+```
+
+```{r ensemble-size-table, echo = FALSE}
+knitr::kable(pc$size$summary, digits = 3)
+```
+
+`N_tree` is large enough when the mean split-half ARI stops rising. The result
+here is `converged = ` `r isTRUE(pc$size$converged)`. A plateau below 1 is not
+an ensemble-size problem. `search_floor` (`r fmt(pc$size$search_floor)`) is the
+ARI between two consensus runs on the same trees with different random
+restarts. When split-half ARI sits close to it, more trees will not help. The
+remainder is search noise (raise `n_runs`) or real ambiguity between near-equal
+partitions.
+
+## 1. What sets the number of regions?
+
+When `salso` gets no target number of regions, it chooses one. 
+`check_native_regions()` does this for several ensemble settings on one fixed
+sample of units. The rows differ only in the ensemble, so the table shows
+whether the count follows the data or follows `regions_per_partition`.
+
+```{r native, eval = FALSE}
+```
+
+```{r native-table, echo = FALSE}
+knitr::kable(pc$native, digits = 2)
+```
+
+Read the `native_regions` column against `regions_per_partition`:
+
+- **It rises in step** (constant `ratio`). The ensemble settings set the count.
+  The data alone do not support a particular `k`.
+- **It levels off.** The plateau is a number of regions that survives finer
+  cutting of the trees. It is a candidate, not a result.
+- **`capped = TRUE`.** salso hit its cluster cap, so the count is a lower bound.
+
+Compare rows with each other, not with the full-data count. On a sample
+(`sample_size < N`), small regions can be missed. This is a diagnostic. It has
+no null model and no uncertainty.
+
+Across these rows, `native_regions` ranges from `r min(pc$native$native_regions)`
+to `r max(pc$native$native_regions)`.
+
+## 2. Which candidate `k` fits best?
+
+A candidate vector in any of `final_regions`, `N_tree`, `regions_per_partition`
+or `weight_exponent` makes that argument a search axis. `get_regions()` does the
+same and calls `tune_regions()`. With `regions_per_partition` left at its
+default, each `k` is paired with its own `3k`.
+
+```{r tune, eval = FALSE}
+```
+
+Two indices score every candidate:
+
+- **CH_FIT** is the pseudo-F of the hard labels on the matrix the edge weights
+  were computed from. It measures how well the regions summarise that space.
+- **STAB** is the mean ARI between consensus partitions from two disjoint
+  halves of the ensemble, over `stability_B` random splits. It asks whether new
+  trees and cuts would give the same regions.
+
+The default `tuning_metric = "borda"` ranks candidates on each index and
+averages the ranks.
+
+```{r tune-table, echo = FALSE}
+tl <- pc$tuned$tuning_log
+knitr::kable(tl[, c("final_regions", "CH_FIT", "STAB", "score")], digits = 3,
+             row.names = FALSE)
+```
+
+```{r tune-plot, echo = FALSE, fig.alt = "Two line charts of CH_FIT and STAB against the number of regions k. A dashed vertical line marks the k chosen by the Borda rule."}
+best_k <- pc$tuned$best_config$final_regions
+op <- base_par(mfrow = c(1, 2))
+panel <- function(y, ylab, col) {
+  plot(tl$final_regions, y, type = "n", xaxt = "n", xlab = "k (final_regions)",
+       ylab = "", main = ylab, font.main = 1, cex.main = 0.95)
+  axis(1, at = tl$final_regions)
+  abline(h = pretty(y), col = grid_col)
+  abline(v = best_k, col = axis_col, lty = 2)
+  lines(tl$final_regions, y, col = col, lwd = 2)
+  points(tl$final_regions, y, pch = 19, col = col, cex = 1.1)
+}
+panel(tl$CH_FIT, "CH_FIT (pseudo-F)", col_ch)
+panel(tl$STAB, "STAB (split-half ARI)", col_st)
+par(op)
+```
+
+The dashed line marks the Borda winner, `k = ` `r best_k`.
+`r pc$tuned$n_tied` configuration(s) share the best score; the tie rule is
+`r pc$tuned$tie_rule`. `pulse_grid` has three planted regions.
+
+### What CH_FIT and STAB cannot tell you
+
+- **They rank. They do not test.** Borda always returns a winner, including on
+  data with no regions. Section 5 shows this.
+- **CH_FIT is an internal index.** It is computed on the same matrix the trees
+  were cut in, so it measures fit to that space, not agreement with independent
+  data. Near-duplicate predictors count `p` times; see `?add_edge_weight`.
+- **STAB measures reproducibility, not validity.** Each half has half the
+  trees, so the value is conservative for the full ensemble, and it rises with
+  `N_tree`. Compare it only at equal `N_tree`.
+- **Do not tune `weight_exponent` with these indices.** With
+  `cut_rule = "ssd"` the cut probability is built from the same
+  sum-of-squares gain that CH_FIT rewards, so a larger exponent scores higher
+  by construction.
+- **Two voters give ties and thin margins.** A one-rank difference is not
+  evidence. Read the scores, not only the winner.
+
+The ensemble-size axis behaves the same way. Most indices drift with `N_tree`
+instead of showing an interior optimum, so a tuned `N_tree` is usually the
+largest candidate. Choose `N_tree` by convergence (section 0), not by tuning.
+The next call varies only `N_tree` at `k = 3`:
+
+```{r tune-ntree, eval = FALSE}
+```
+
+```{r tune-ntree-table, echo = FALSE}
+knitr::kable(pc$by_ntree[, c("N_tree", "CH_FIT", "STAB")], digits = 3,
+             row.names = FALSE)
+```
+
+<!-- CHECK after precompute: STAB should rise with N_tree in the table above. -->
+
+## 3. Does any `k` beat data with no regions?
+
+A ranking cannot say that none of the candidates is any good.
+`compute_null_baseline()` can. Each replicate randomises the predictors by
+flipping the signs of their Moran eigenvector coefficients (spectral
+randomisation; Wagner and Dray 2015). This keeps every column's mean, variance
+and Moran's I, and the covariances between columns. It removes the arrangement.
+The Level 1 pipeline then reruns on the randomised data, so the null shows what
+CH_FIT and STAB report for data that are as spatially smooth as yours but have
+no discrete regions.
+
+Permuting rows would be the wrong null. It destroys all spatial
+autocorrelation, so even a smooth landscape would beat it.
+
+```{r null, eval = FALSE}
+```
+
+```{r null-table, echo = FALSE}
+s <- pc$null$summary
+s <- s[s$criterion %in% c("CH_FIT", "STAB"), ]
+knitr::kable(s[, c("final_regions", "criterion", "observed", "null_mean",
+                   "null_95", "excess", "p", "n_fail")],
+             digits = 3, row.names = FALSE)
+```
+
+How to read the table:
+
+- **`excess`** is observed minus null mean, signed so that positive means better
+  than the null.
+- **`p`** is the share of null replicates at least as good as the observed
+  value, with the observation counted in. Replicates that failed at a given
+  `k` count as at least as good as observed. `p_drop` leaves them out. Check
+  `n_fail` first; when it is 0 the two agree.
+- **The smallest possible `p`** is `1 / (B + 1)`, here `r fmt(1 / (pc$null$B + 1))`.
+
+```{r null-plot, echo = FALSE, fig.alt = "Two panels, CH_FIT and STAB against k. In each, the observed value is a coloured line and the null mean and null 95 percent bound are grey lines."}
+op <- base_par(mfrow = c(1, 2))
+for (cr in c("CH_FIT", "STAB")) {
+  d   <- s[s$criterion == cr, ]
+  col <- if (cr == "CH_FIT") col_ch else col_st
+  yr  <- range(c(d$observed, d$null_mean, d$null_95), na.rm = TRUE)
+  plot(d$final_regions, d$observed, type = "n", ylim = yr, xaxt = "n",
+       xlab = "k (final_regions)", ylab = "", main = cr, font.main = 1,
+       cex.main = 0.95)
+  axis(1, at = d$final_regions)
+  abline(h = pretty(yr), col = grid_col)
+  lines(d$final_regions, d$null_95, col = ink2, lty = 2)
+  lines(d$final_regions, d$null_mean, col = ink2)
+  lines(d$final_regions, d$observed, col = col, lwd = 2)
+  points(d$final_regions, d$observed, pch = 19, col = col, cex = 1.1)
+  legend("topright", legend = c("observed", "null mean", "null 95% bound"),
+         col = c(col, ink2, ink2), lty = c(1, 1, 2), lwd = c(2, 1, 1),
+         pch = c(19, NA, NA), bty = "n", cex = 0.8)
+}
+par(op)
+```
+
+A small `p` at several `k` does not choose `k`. It says that these `k` beat no
+regions. Use it as a gate. If no `k` passes, the data do not support discrete
+regions at this resolution, and a better `k` will not fix that.
+
+## 4. Which `k` does the data support?
+
+`suggest_regions()` builds one nested path of partitions and asks how fast the
+within-region sum of squares falls along it, compared with the same path on
+randomised data. One ensemble is built at a fixed resolution and summarised once
+at `k_base` regions (default twice the largest candidate). Smaller `k` come from
+merging the adjacent pair of regions with the smallest Ward cost, so every
+candidate is scored on the same ensemble. The null is the one from section 3.
+The default rule, `gap_global`, follows the gap statistic of Tibshirani, Walther
+and Hastie (2001): it suggests the smallest `k` whose gap is within one standard
+error of the largest gap.
+
+```{r suggest, eval = FALSE}
+```
+
+```{r suggest-table, echo = FALSE}
+sp <- pc$sug$support
+knitr::kable(sp[, c("k", "gap", "gap_se", "in_gap_set", "merge_p")], digits = 3,
+             row.names = FALSE)
+```
+
+```{r suggest-plot, echo = FALSE, fig.height = 3.4, fig.alt = "Gap against k with one standard error bars. Filled points are in the plausible set. A dashed line marks the suggested k."}
+ks <- sp$k
+yr <- range(c(sp$gap - sp$gap_se, sp$gap + sp$gap_se, 0), na.rm = TRUE)
+op <- base_par()
+plot(ks, sp$gap, type = "n", ylim = yr, xaxt = "n", xlab = "k (candidate regions)",
+     ylab = "gap (null minus observed log W_k / W_1)")
+axis(1, at = ks)
+abline(h = pretty(yr), col = grid_col)
+abline(h = 0, col = axis_col)
+abline(v = pc$sug$k, col = axis_col, lty = 2)
+segments(ks, sp$gap - sp$gap_se, ks, sp$gap + sp$gap_se, col = col_ch)
+points(ks, sp$gap, pch = ifelse(sp$in_gap_set, 19, 1), col = col_ch, cex = 1.2)
+legend("bottomright", legend = c("in plausible set", "outside set"),
+       pch = c(19, 1), col = col_ch, bty = "n", cex = 0.8)
+par(op)
+```
+
+The suggestion is `k = ` `r pc$sug$k`. The other rules suggest:
+
+```{r suggest-rules, echo = FALSE}
+knitr::kable(data.frame(rule = names(pc$sug$rules), k = unname(pc$sug$rules)),
+             row.names = FALSE)
+```
+
+Treat this as a second opinion, not an answer:
+
+- **It is experimental.** The default rule was chosen on simulated landscapes
+  (N = 1000, six true regions) with one selection seed and one held-out seed.
+  At moderate to strong signal it was exact or within one region in most runs.
+  With weak or graded boundaries it tends to suggest too few regions. The
+  `slope` and `composite` rules suggested too many.
+- **The set is not a confidence set.** `in_gap_set` reflects Monte Carlo noise
+  in the null, not sampling uncertainty in the data.
+- **The path below `k_base` is not boundary-refined.** It is for choosing `k`,
+  not for mapping. Refit the chosen `k` with `get_regions()`.
+- **It needs Euclidean edge weights.** Weights from another model, such as GDM,
+  are not distances on the stored matrix, so the null does not apply.
+
+## 5. Where the criteria fail
+
+The tools above are only useful if you know what they do when there is nothing
+to find. This section runs them on four small landscapes with known truth. Each
+is a grid of cells with five predictors and noise SD 1.
+
+| Landscape | Truth |
+|---|---|
+| `regions` | Three contiguous regions. Pairwise distance between region means is 2 × √2 noise SDs. |
+| `weak` | The same, with pairwise distance 1 × √2 noise SDs. |
+| `gradient` | No regions. Two predictors carry smooth linear gradients (SD 3). |
+| `noise` | No structure. |
+
+```{r scenario-generator, eval = FALSE}
+```
+
+First, one landscape of each kind, through sections 2 to 4. For `gradient` and
+`noise`, the correct answer is "no `k`".
+
+```{r scenario-single, eval = FALSE}
+```
+
+```{r scenario-table, echo = FALSE}
+planted <- c(regions = "3", weak = "3", gradient = "none", noise = "none")
+scen_row <- function(nm, x) {
+  if (!is.null(x$error))
+    return(data.frame(landscape = nm, planted_k = planted[[nm]], borda_k = NA,
+                      gap_k = NA, p_CH_FIT_k3 = NA, p_STAB_k3 = NA,
+                      note = x$error))
+  p_at <- function(cr)
+    x$null$p[x$null$final_regions == 3 & x$null$criterion == cr]
+  data.frame(landscape = nm, planted_k = planted[[nm]], borda_k = x$best_k,
+             gap_k = x$suggest_k, p_CH_FIT_k3 = p_at("CH_FIT"),
+             p_STAB_k3 = p_at("STAB"), note = "")
+}
+tab <- do.call(rbind, Map(scen_row, names(pc$scen), pc$scen))
+knitr::kable(tab, digits = 3, row.names = FALSE)
+```
+
+Borda returns a `k` on every landscape, including `noise`. It ranks candidates
+and has no option to answer "none". The null and the gap rule can, because
+they compare against randomised data. `gap_k = 1` means no regions.
+
+<!-- CHECK after precompute: Borda returns k >= 2 on `noise` and `gradient`
+(true by construction, it only ranks 2:6). Confirm gap_k and the p-values read
+sensibly in the table above before keeping the last two sentences. -->
+
+One landscape per kind is an anecdote. The next run repeats the null test at
+`k = 3` on many landscapes. A test rejects when `p <= 0.05`, which with
+`B = 19` means that the observed value beat all 19 null replicates. On
+`noise`, the rejection rate is the false-positive rate. On `gradient` it shows
+what the null does with a smooth trend that is not a region.
+
+```{r replicate-run, eval = FALSE}
+```
+
+```{r rates-prep, echo = FALSE}
+r    <- pc$rates
+n_err <- sum(!is.na(r$error))
+r    <- r[!is.na(r$criterion), ]
+r$reject <- r$p <= 0.05
+agg  <- aggregate(reject ~ kind + null_trend + criterion, data = r, FUN = mean)
+cnt  <- aggregate(reject ~ kind + null_trend + criterion, data = r, FUN = length)
+agg$n    <- cnt$reject
+agg$mcse <- sqrt(agg$reject * (1 - agg$reject) / agg$n)
+agg  <- agg[order(match(agg$kind, c("regions", "weak", "gradient", "noise")),
+                  agg$null_trend), ]
+cell_lab <- ifelse(agg$null_trend > 0,
+                   paste0(agg$kind, ", null_trend = ", agg$null_trend), agg$kind)
+agg$cell <- factor(cell_lab, levels = unique(cell_lab))
+```
+
+```{r rates-plot, echo = FALSE, fig.height = 4.2, fig.alt = "Dot chart of rejection rate at p <= 0.05 for CH_FIT and STAB in each landscape and null_trend setting, with plus and minus 1.96 Monte Carlo standard error bars."}
+lv  <- levels(agg$cell)
+yy  <- rev(seq_along(lv))
+op  <- par(mar = c(4, 12.5, 1, 1), las = 1, col.axis = ink2, col.lab = ink2,
+           fg = axis_col, cex.axis = 0.85, bty = "l")
+plot(NA, xlim = c(0, 1), ylim = c(0.5, length(lv) + 0.5), yaxt = "n",
+     xlab = "Rejection rate (p <= 0.05)", ylab = "")
+abline(v = seq(0, 1, 0.25), col = grid_col)
+abline(v = 0.05, col = axis_col, lty = 2)
+axis(2, at = yy, labels = lv, tick = FALSE)
+for (cr in c("CH_FIT", "STAB")) {
+  d   <- agg[agg$criterion == cr, ]
+  col <- if (cr == "CH_FIT") col_ch else col_st
+  y   <- yy[match(d$cell, lv)] + if (cr == "CH_FIT") 0.15 else -0.15
+  segments(pmax(0, d$reject - 1.96 * d$mcse), y,
+           pmin(1, d$reject + 1.96 * d$mcse), y, col = col)
+  points(d$reject, y, pch = 19, col = col, cex = 1.1)
+}
+legend("bottomright", legend = c("CH_FIT", "STAB"), pch = 19,
+       col = c(col_ch, col_st), bty = "n", cex = 0.85)
+par(op)
+```
+
+The dashed line is the 5% level. Each point comes from
+`r pc$meta$rep_cfg$reps` landscapes of `r pc$meta$rep_cfg$nx * pc$meta$rep_cfg$ny`
+cells; bars are ±1.96 Monte Carlo standard errors.
+`r n_err` task(s) failed and are excluded.
+
+What to look for:
+
+- **`regions`:** both indices reject in nearly all landscapes.
+- **`noise`:** the rejection rate should sit near or below 5%.
+- **`gradient`:** the package documentation reports that CH_FIT can reject for
+  a gradient without discrete regions, and that STAB did not in earlier
+  simulations. A smooth monotone gradient is not part of the spatial null,
+  because the null keeps each column's spatial spectrum but not its phase.
+- **`weak`:** the power of each index at weak contrast. This is where STAB's
+  conservatism, from using half the trees per split, would show.
+
+<!-- CHECK after precompute: confirm each bullet above against the figure.
+Rewrite any bullet the data contradict. The `gradient` and `weak` bullets are
+the likely ones. -->
+
+### Holding a broad trend fixed
+
+`null_trend = m` keeps the projection of every predictor on the first `m` Moran
+eigenvectors (the broadest spatial patterns) identical in every null
+replicate and randomises the rest. A broad gradient then no longer counts as
+evidence of regions. It also removes part of any broad regional signal, so power
+falls as `m` grows. The rows with `null_trend` of 2 and 5 above show both
+effects.
+
+<!-- CHECK after precompute: rejection on `gradient` should fall and power on
+`weak` should fall as null_trend rises. If gradient rejection does not fall, say
+so and recommend reporting the gradient case as a limitation. -->
+
+There is no universal `m`. Choose it on simulated landscapes that resemble
+yours, before looking at the real data, so that the choice does not depend on
+the result.
+
+## 6. What to report
+
+A reviewer will ask where `k` came from. A defensible answer has five parts.
+
+1. **State that `k` is a choice, and which evidence informed it.** pulseR takes
+   `final_regions` from the user. The tools above support the choice. They do
+   not estimate a true value.
+2. **Give the ranking.** CH_FIT and STAB for each candidate, with `N_tree`.
+3. **Give the null comparison.** Excess over the null and `p` at the reported
+   `k`, with `B`, `null_trend`, and the number of failed replicates.
+4. **Give the second opinion.** The `suggest_regions()` suggestion, its
+   plausible set, and the native-region check.
+5. **Show sensitivity.** Refit at the neighbouring `k` and report what changes.
+   Say which of the failure modes in section 5 apply to your data.
+
+A sentence for the methods section, with the placeholders filled in from your
+run:
+
+> We fixed the number of regions at *k* = `<k>`. Over *k* = `<range>`, CH_FIT and
+> STAB (split-half ARI over `<stability_B>` splits, `<N_tree>` trees) `<ranked/
+> did not single out>` `<k>`. Against `<B>` spectrally randomised replicates
+> (`null_trend = <m>`), CH_FIT exceeded the null mean by `<excess>` (*p* =
+> `<p>`) and STAB by `<excess>` (*p* = `<p>`). The gap rule suggested *k* =
+> `<k>` (plausible set `<set>`).
+
+## References
+
+Tibshirani R, Walther G, Hastie T (2001). Estimating the number of clusters in
+a data set via the gap statistic. *Journal of the Royal Statistical Society B*
+63:411-423.
+
+Wagner HH, Dray S (2015). Generating spatially constrained null models for
+irregularly spaced data using Moran spectral randomization methods. *Methods in
+Ecology and Evolution* 6:1169-1178.

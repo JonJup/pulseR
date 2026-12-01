@@ -18,7 +18,7 @@ Description: Builds three-level hierarchical regionalizations of spatial
     probabilities, and diagnostics report ensemble convergence and
     stability.
 License: MIT + file LICENSE
-URL: https://github.com/JonJup/pulseR
+URL: https://github.com/JonJup/pulseR, https://jonjup.github.io/pulseR/
 BugReports: https://github.com/JonJup/pulseR/issues
 Depends: 
     R (>= 4.6.0)

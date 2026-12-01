@@ -1,0 +1,386 @@
+---
+title: "Reading memberships and uncertainty"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Reading memberships and uncertainty}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>",
+                      fig.width = 7, fig.height = 4, dpi = 72)
+has_gg <- requireNamespace("ggplot2", quietly = TRUE)
+# The temperature calibration (one chunk) takes a few minutes. It is shown but
+# not run unless PULSER_VIGNETTE_FULL=true.
+full <- identical(Sys.getenv("PULSER_VIGNETTE_FULL"), "true")
+```
+
+**A pulseR membership is not the probability that a unit's label is right.**
+Every level returns graded memberships next to its hard labels, and the most
+likely misuse is to read them as probabilities of correct assignment. This page
+says what each number is, what it is not, and how to read the plots built on
+them.
+
+| Level | Slot | What the number is | Rows sum to 1 | It is not |
+|---|---|---|---|---|
+| 1 | `reg$memberships` ($\Pi$) | Share of a unit's ensemble piece-mates that fall in each consensus region, averaged over trees | Yes | The probability that the label is right |
+| 1 | `reg$fit$cohesion` | Mean co-association of a unit with the members of each region | No | A membership. Do not normalise it |
+| 1 | `reg$fit$margin` | Best minus second-best $\Pi$ | n/a | A p-value or a probability |
+| 2 | `loc$weighted`, `loc$memberships` | Region membership × within-region type probability | Yes (`memberships`) | A statement about the region, which local types never change |
+| 3 | `mos$memberships` | Tempered posterior of a Dirichlet-multinomial mixture: "which type, and how confidently" | Yes | A calibrated probability for the data. Neighbouring windows overlap |
+
+```{r library}
+library(pulseR)
+```
+
+## The example fit
+
+The same pipeline as in `vignette("pulseR")`, on the bundled `pulse_grid`, which
+has three planted regions.
+
+```{r fit}
+net <- build_network(pulse_grid, verbose = FALSE)
+g   <- add_edge_weight(net, variables = c("temp", "prec"), verbose = FALSE)
+reg <- get_regions(g, final_regions = 3, N_tree = 50, seed = 1, verbose = FALSE)
+loc <- get_local_types(pulse_grid, regions = reg, units = g,
+                       variables = c("temp", "prec"), n_local_types = 1:4)
+met <- get_meta_types(loc, n_meta_types = 2:min(4, nrow(loc$key) - 1), seed = 1)
+sig <- compute_all_signatures(as_mosaic_input(met), g, k_order = 2, verbose = FALSE)
+mos <- get_mosaic_types(sig, n_mosaic_types = 2:5, seed = 1, verbose = FALSE)
+```
+
+## Level 1: composition ($\Pi$), cohesion and margin
+
+### What $\Pi$ is
+
+Each tree in the ensemble is cut into pieces. For one tree, take the units that
+share a piece with unit $i$ (its piece-mates) and compute the share of them in
+each consensus region. Average over the trees:
+
+$$\Pi_{ik} = \frac{1}{M_i} \sum_t
+\frac{\#\{\text{piece-mates of } i \text{ in region } k\}}
+     {\#\{\text{piece-mates of } i\}}$$
+
+Rows sum to 1 and there is no tuning parameter. A unit whose pieces fall half
+into each of two regions gets 0.5 and 0.5, whatever the region sizes.
+
+```{r pi}
+head(round(reg$memberships, 2))
+range(rowSums(reg$memberships))
+```
+
+$\Pi$ describes where the ensemble puts a unit. A unit in a region core has all
+its piece-mates in one region, so $\Pi$ is near 1. A unit on a boundary has
+piece-mates on both sides in different trees.
+
+A few units can have no piece-mate in any tree. Their $\Pi$ row is filled from
+graph neighbours (`reg$fit$pi_support == 0`), so treat them as interpolated.
+
+### What $\Pi$ is not
+
+$\Pi_{i,k}$ is not the probability that unit $i$ belongs to region $k$. It
+measures how *consistently the ensemble places the unit*. That depends on the
+data and on the settings you chose for the trees. Two checks make this concrete.
+
+**Check 1: certainty against the planted truth.** `pulse_grid` carries the true
+regions. Group units by their certainty (own-region $\Pi$) and compare it with
+the share whose label matches the planted region.
+
+```{r reliability}
+truth <- pulse_grid$true_region
+tab   <- table(fitted = reg$hard_labels, planted = truth)
+map   <- colnames(tab)[max.col(unclass(tab), ties.method = "first")]
+agree <- map[reg$hard_labels] == as.character(truth)
+
+cert <- reg$fit$certainty
+bins <- cut(cert, breaks = c(0, 0.6, 0.8, 0.95, 1), include.lowest = TRUE)
+rel  <- do.call(rbind, lapply(split(seq_along(bins), bins), function(i)
+  data.frame(n = length(i), mean_certainty = mean(cert[i]),
+             share_matching_truth = mean(agree[i]))))
+knitr::kable(rel[rel$n > 0, ], digits = 2)
+```
+
+If certainty were a probability of being correct, `share_matching_truth` would
+equal `mean_certainty` in every row. Nothing in the method makes it so, and a
+well-separated landscape is where the two columns differ most.
+
+<!-- CHECK after first run: confirm the two columns differ visibly. If they
+happen to track each other on this landscape, keep the sentence "Nothing in the
+method makes it so" and drop "a well-separated landscape is where they differ
+most". -->
+
+**Check 2: the same data, a different tree setting.** `target_edge_turnover` is
+the average share of minimum-spanning-tree edges replaced in each sampled tree.
+It is a setting, not a property of the landscape.
+
+```{r turnover}
+fit_turnover <- function(x)
+  get_regions(g, final_regions = 3, N_tree = 50, target_edge_turnover = x,
+              seed = 1, verbose = FALSE)
+reg_lo <- fit_turnover(0.03)
+reg_hi <- fit_turnover(0.30)
+
+transitional <- function(r) mean(r$fit$margin <= 0.1)
+data.frame(
+  target_edge_turnover = c(0.03, 0.10, 0.30),
+  share_margin_le_0.1  = c(transitional(reg_lo), transitional(reg), transitional(reg_hi)),
+  ARI_vs_default       = c(mclust::adjustedRandIndex(reg_lo$hard_labels, reg$hard_labels), 1,
+                           mclust::adjustedRandIndex(reg_hi$hard_labels, reg$hard_labels)))
+```
+
+<!-- CHECK after first run: the expected pattern is that the transitional share
+changes with turnover while the ARI stays high. If it does not, rewrite the next
+paragraph to match what the table shows. -->
+
+The hard labels stay close to the default fit, but the share of units that look
+transitional moves with a setting you chose. A membership therefore describes
+the ensemble as built. It does not estimate how wrong a label is. Report
+`N_tree`, `regions_per_partition` and `target_edge_turnover` next to any
+membership figure.
+
+### Cohesion
+
+Cohesion is the mean co-association of a unit with the members of a region. Rows
+do not sum to 1, and it answers "is there structure here at all?", not "which
+region?". Because a piece holds about $N/R$ units, cohesion shrinks roughly as
+one over region size.
+
+```{r cohesion}
+own <- cbind(seq_len(nrow(reg$memberships)), reg$hard_labels)
+data.frame(region        = seq_len(reg$k),
+           n_units       = tabulate(reg$hard_labels, reg$k),
+           mean_Pi       = tapply(reg$memberships[own], reg$hard_labels, mean),
+           mean_cohesion = tapply(reg$fit$cohesion[own], reg$hard_labels, mean))
+```
+
+Compare cohesion only between units of one region. Between regions, large
+homogeneous regions look uncertain for a reason that has nothing to do with
+uncertainty. This is why `plot_regions()` defaults to $\Pi$-based certainty, and
+why `get_local_types(weights = "memberships")` is the default.
+
+### The margin and transition zones
+
+The margin is the best $\Pi$ minus the second best. It is near 0 where a unit
+sits between two regions and near 1 where one region dominates.
+
+```{r margin}
+summary(reg$fit$margin)
+mean(reg$fit$margin <= 0.1)   # share of units that count as transitional
+```
+
+The margin has the same floor (0) at every number of regions, which makes it
+the quantity to compare across levels and across fits. Certainty cannot do that,
+because a row of $k$ memberships cannot fall below $1/k$.
+
+`plot_regions()` maps the margin directly. `"map"` fades each region colour
+toward grey as certainty falls, and `"transition"` shows only the units within
+`margin` of a second region.
+
+```{r transition, eval = has_gg, fig.height = 3.6}
+plot_regions(reg, "map", geom = net$polygons)
+plot_regions(reg, "transition", geom = net$polygons, margin = 0.1)
+```
+
+To fade by the margin, which isolates boundaries, use
+`plot_regions(reg, "confidence", geom = net$polygons, confidence = "margin")`.
+
+## Level 2: products of two numbers
+
+A local type lives inside one region. Its membership is the product of two
+quantities:
+
+$$\text{membership of local type } g \text{ in region } r
+  = \underbrace{w_{ir}}_{\text{Level 1: } \Pi_{ir}} \times
+    \underbrace{z_{irg}}_{\text{within-region type probability}}$$
+
+$z$ is a posterior from a Gaussian mixture fitted inside the region, with each
+unit weighted by $w_{ir}$. It is conditional on the unit being in the region and
+on the mixture being a good description of that region. These products are
+returned as `loc$weighted`. `loc$memberships` is the same matrix divided by its
+row sums.
+
+```{r level2}
+by_region <- sapply(seq_len(reg$k), function(r)
+  rowSums(loc$weighted[, loc$key$region == r, drop = FALSE]))
+max(abs(by_region - reg$memberships))   # local types never change the regions
+range(rowSums(loc$memberships))
+```
+
+Summed over the local types of a region, a row returns $\Pi_{ir}$. Local types
+refine regions and never move a unit between them.
+
+The consequence for reading: a unit on a regional boundary can have a very
+confident local type and still a low joint membership.
+
+```{r joint}
+pi_own <- reg$memberships[cbind(seq_len(nrow(reg$memberships)), loc$region_labels)]
+joint  <- loc$certainty                       # w * z at the assigned local type
+within <- joint / pi_own                      # about z: ignores Level 1
+edge   <- pi_own < 0.7
+rbind(boundary_units = c(n = sum(edge), within = mean(within[edge]), joint = mean(joint[edge])),
+      other_units    = c(n = sum(!edge), within = mean(within[!edge]), joint = mean(joint[!edge])))
+```
+
+Two quantities, two uses:
+
+- **Within-region probability $z$** (`plot_certainty()` for local types,
+  `plot_local_types(confidence = "own")`): how well the mixture separates types
+  inside the region, given the region.
+- **Joint membership $w z$** (`confidence = "joint"`): use this for any figure
+  that stands alone.
+
+Meta-types (`get_meta_types()`) sum local-type columns, so `met$memberships`
+sums to 1 exactly and inherits both factors.
+
+## Level 3: tempered posteriors
+
+Mosaic types describe the neighbourhood of a unit. The default model, a
+Dirichlet-multinomial mixture (`method = "dmm"`), returns a posterior for each
+unit: *which type, and how confidently*. It is not a mixed-membership
+composition.
+
+The posterior needs a correction. Neighbourhoods overlap, so each edge enters
+many signatures, and a plain likelihood counts it about that many times. The
+untempered posterior is then too sharp. pulseR raises each unit's evidence to a
+power, the *temperature* $\tau$:
+
+$$r_{ik} \propto \pi_k \, \mathrm{DM}(x_i \mid \alpha_k)^{\tau}, \qquad 0 < \tau \le 1$$
+
+$\alpha$ and $\pi$ are the untempered estimates. $\tau$ acts after fitting on the
+memberships, and as $\tau \times$ log-likelihood in BIC and ICL.
+
+```{r temperature}
+attr(sig, "edge_multiplicity")       # mean neighbourhoods per edge
+mos$dmm_control$temperature          # the tau the memberships use (the "auto" value)
+```
+
+`temperature = "auto"` (the default) sets $\tau$ to one over the mean number of
+neighbourhoods per edge. To see what it does, refit at $\tau = 1$ with the same
+number of types:
+
+```{r tau1}
+mos_t1 <- get_mosaic_types(sig, n_mosaic_types = mos$k_sel, seed = 1, verbose = FALSE,
+                           dmm_control = list(temperature = 1))
+sharpness <- function(x) {
+  top <- apply(x$memberships, 1, max)
+  c(tau = x$dmm_control$temperature, median_top = median(top),
+    share_top_above_0.99 = mean(top > 0.99))
+}
+round(rbind(untempered = sharpness(mos_t1), auto = sharpness(mos)), 3)
+```
+
+<!-- CHECK after first run: the auto row should have the lower median top
+membership. -->
+
+Tempering lowers the confidence of the same fitted mixture. It does not change
+$\alpha$ or $\pi$.
+
+### `temperature = "calibrate"`
+
+`"auto"` fixes $\tau$ from the geometry of the windows. `"calibrate"` chooses it
+from simulation: it selects the number of types at the `"auto"` value, simulates
+`calibration_B` maps from the fitted mixture, refits each, and picks the $\tau$
+that minimises the expected calibration error (ECE) of the top-class posterior.
+The chunk below takes a few minutes, so it is not run when the vignette is
+built.
+
+```{r calibrate, eval = full}
+mos_cal <- get_mosaic_types(sig, n_mosaic_types = mos$k_sel, seed = 1, verbose = FALSE,
+                            dmm_control = list(temperature = "calibrate",
+                                               calibration_B = 50))
+unlist(mos_cal$calibration[c("tau_select", "tau")])
+tb <- mos_cal$calibration$table              # tau, ece, mean_conf, accuracy
+plot(tb$tau, tb$ece, type = "l", log = "x", xlab = "temperature", ylab = "ECE")
+abline(v = mos_cal$calibration$tau, lty = 2)
+```
+
+What calibration does and does not do:
+
+- **It corrects sharpness from estimating $\alpha$ and $\pi$.** On maps drawn
+  from the fitted model, the posterior should be right about as often as it
+  claims.
+- **It cannot see misspecification.** The simulated maps follow the fitted
+  mixture, so the model is correct by construction.
+- **It cannot see dependence between rows.** Simulated rows are independent.
+  Real neighbouring signatures are not.
+- **It is not available with `configuration`.** Use `"auto"` or a fixed number.
+
+So even a calibrated Level 3 membership is a model-based posterior, not an
+error rate for your map. With `method = "pam"`, memberships are distance-based
+fuzzy degrees that depend on `fuzziness`, and no calibration applies.
+
+## Reading the plots
+
+`plot_certainty()` and `plot_margin()` summarise a fit across levels without
+geometry.
+
+```{r certainty, eval = has_gg, fig.height = 5.5}
+plot_certainty(regions = reg, local = loc, meta = met, mosaic = mos)
+plot_margin(regions = reg, local = loc, meta = met, mosaic = mos)
+```
+
+Use them for different jobs:
+
+- **`plot_certainty()` shows how strongly units sit in their assigned type.**
+  Its floor is $1/k$, and $k$ differs between levels, so raw certainty is not
+  comparable across levels. The dotted line marks $1/k$. `rescale = TRUE` maps
+  $[1/k, 1]$ onto $[0, 1]$.
+- **`plot_margin()` shows how often a unit sits between two types.** The floor
+  is 0 at every $k$, so it is the plot for comparing levels and fits. The dashed
+  line and the percentage use `threshold` (default 0.1), the same quantity as
+  `plot_regions(what = "transition", margin = )`.
+- **Both drop trivial units by default** (`drop_trivial = TRUE`): units whose
+  type had no competitor, such as a region with one local type. They are
+  certain by construction, and the number dropped is in the caption.
+
+The meaning of the numbers differs by level (ensemble composition, mixture
+posteriors, tempered posteriors). Compare a level across fits. Read differences
+between levels with that in mind.
+
+For maps at the other levels:
+
+```{r level-maps, eval = has_gg, fig.height = 3.6}
+plot_local_types(loc, "confidence", geom = net$polygons, regions = reg,
+                 confidence = "joint")
+plot_mosaic_types(mos, "confidence", geom = net$polygons)
+```
+
+`plot_all_levels()` draws every level side by side, and `plot_margin()` next to
+it shows how much of each map is transitional.
+
+## Rules of thumb
+
+Do:
+
+1. **Rank units by margin** to find where a typology is ambiguous.
+2. **Map transition zones** with `plot_regions(what = "transition")`.
+3. **Compare a level across fits**, not one level's raw certainty with
+   another's.
+4. **Report the margin share** (the percentage `plot_margin()` prints) and its
+   threshold.
+5. **Report the ensemble settings** next to any membership figure.
+
+Do not:
+
+1. **Call a membership a probability of correct assignment**, at any level.
+2. **Apply a cut-off such as 0.95** as if it were a confidence level.
+3. **Row-normalise cohesion** or compare it between regions.
+4. **Compare raw certainty across levels** with different numbers of types.
+5. **Treat a calibrated Level 3 posterior as an error rate** for the map.
+
+Memberships tell you where the typology is stable under the method and its
+settings. To ask whether a typology is *right*, use tools that look outside the
+fit: split-half stability and the spatial null (see the article on choosing the
+number of regions), and `crosswalk_types()` against an independent typology.
+
+## Wording for a paper
+
+> Memberships are not probabilities of correct assignment. At Level 1, a
+> membership is the share of a unit's ensemble piece-mates in each consensus
+> region, averaged over `<N_tree>` trees. At Level 2, it is the Level 1
+> membership multiplied by a within-region mixture posterior. At Level 3, it is
+> a posterior of a Dirichlet-multinomial mixture, tempered by `<tau>` to account
+> for overlapping neighbourhoods. We report the margin (highest minus
+> second-highest membership) and call units with a margin of at most `<0.1>`
+> transitional.
