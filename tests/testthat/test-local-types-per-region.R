@@ -33,3 +33,10 @@ test_that("bad per-region n_local_types errors or warns", {
                                        model_name = "VVI"),
                        "Region 2: dropped G = 200")
 })
+test_that("select_by_gain output feeds get_local_types directly", {
+        s  <- make_two_region_case()
+        lt <- get_local_types(s$env, s$W, n_local_types = 1:4, model_name = "VVI")
+        G  <- select_by_gain(lt, 0.9)
+        lt2 <- get_local_types(s$env, s$W, n_local_types = G, model_name = "VVI")
+        expect_identical(unname(lt2$n_local_types), unname(unlist(G)))
+})

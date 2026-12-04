@@ -848,3 +848,149 @@ get_local_types <- function(env,
         )
         structure(out, class = "pulse_local_types")
 }
+#' Choose the number of local types by share of BIC gain
+#'
+#' Picks, for each region, the smallest number of local types whose
+#' weighted BIC reaches a share `tau` of that region's total BIC gain.
+#' Use it when the BIC curve rises steeply, then flattens, and the
+#' maximum sits far out on the plateau.
+#'
+#' @details
+#' For region \eqn{r} with fitted candidates \eqn{G_1 < \dots < G_m}, the
+#' gain share of \eqn{G} is
+#' \deqn{s_r(G) = \frac{\mathrm{BIC}_r(G) - \mathrm{BIC}_r(G_1)}
+#'                     {\max_G \mathrm{BIC}_r(G) - \mathrm{BIC}_r(G_1)},}
+#' and the selected count is the smallest \eqn{G} with \eqn{s_r(G) \ge \tau}.
+#' \eqn{\mathrm{BIC}_r(G)} is the best value over covariance models at
+#' that \eqn{G}, i.e. the curve shown by
+#' \code{plot_local_types(x, what = "bic")}.
+#'
+#' \strong{Why maximum BIC overshoots.}
+#' With many units, the penalty \eqn{p \log n_{\mathrm{eff}}} is small
+#' compared with the likelihood gained by adding components that bend
+#' around non-Gaussian cluster shapes.
+#' Spatially autocorrelated units make this worse, because
+#' \eqn{n_{\mathrm{eff}} = \sum_i w_{ir}} overstates the independent
+#' information.
+#' Maximum BIC then estimates the density well but lands on the plateau,
+#' which is not the same as finding a useful number of types.
+#'
+#' \strong{Why a share.}
+#' Because \eqn{s_r} is scale-free, one \code{tau} applies to every
+#' region, even when BIC ranges differ by orders of magnitude between
+#' regions.
+#'
+#' \strong{Baseline.}
+#' The baseline is the smallest fitted \eqn{G} of each region.
+#' Scan from \code{n_local_types = 1}: if any region's smallest fitted
+#' \eqn{G} is above 1, shares are measured from different baselines and
+#' a warning is given.
+#' A flat curve (no gain at all) selects the smallest fitted \eqn{G}.
+#'
+#' \strong{What this rule is not.}
+#' It is a parsimony heuristic, like a share-of-variance elbow rule.
+#' It has no probabilistic interpretation, and \code{tau} is a judgement
+#' call.
+#' Report the \code{tau} you used and check sensitivity, at least
+#' \code{tau = 0.9} against \code{0.95}: a step in the BIC curve can make
+#' the selected \eqn{G} jump.
+#'
+#' \strong{Using the result.}
+#' This function only selects; it does not refit.
+#' Pass the result as \code{n_local_types} in a second call to
+#' \code{\link{get_local_types}} with all other arguments unchanged.
+#' The initialisation and EM are deterministic, so the refit reproduces
+#' the scan's fit at that \eqn{G}, with the covariance model still chosen
+#' by weighted BIC.
+#'
+#' @param x A \code{"pulse_local_types"} object from
+#'   \code{\link{get_local_types}}, or a numeric G x region matrix of
+#'   weighted BIC whose row names are the candidate G values.
+#' @param tau Single number in \eqn{(0, 1]}. Share of the total BIC gain
+#'   the selected G must reach. Default 0.9. \code{tau = 1} reproduces
+#'   maximum BIC.
+#'
+#' @return A list of class \code{"pulse_gain_selection"} with one selected
+#'   G per region, named by region. Pass it unchanged as
+#'   \code{n_local_types} to \code{\link{get_local_types}}; each length-1
+#'   element fixes that region's G. Attributes: \code{gain}, the
+#'   G x region matrix of shares \eqn{s_r(G)} (\code{NA} where a candidate
+#'   was not fitted), and \code{tau}. Use \code{unlist(G)} for a plain
+#'   integer vector.
+#'
+#' @seealso \code{\link{get_local_types}},
+#'   \code{\link{plot_local_types}} with \code{what = "bic"}.
+#'
+#' @examples
+#' set.seed(1)
+#' n <- 200
+#' env <- data.frame(ID = seq_len(n),
+#'                   temp     = stats::rnorm(n),
+#'                   slope    = stats::rnorm(n),
+#'                   rainfall = stats::rnorm(n))
+#' W <- matrix(stats::runif(n * 2), ncol = 2)
+#' W <- W / rowSums(W)
+#' lt <- get_local_types(env, regions = W, units = env$ID,
+#'                       n_local_types = 1:4)
+#' G <- select_by_gain(lt, tau = 0.9)
+#' G
+#' attr(G, "gain")
+#' lt2 <- get_local_types(env, regions = W, units = env$ID,
+#'                        n_local_types = G)
+#'
+#' @export
+
+select_by_gain <- function(x, tau = 0.9) {
+        B <- if (inherits(x, "pulse_local_types")) x$BIC else x
+        if (!is.matrix(B) || !is.numeric(B))
+                stop("`x` must be a \"pulse_local_types\" object or a numeric ",
+                     "G x region BIC matrix.", call. = FALSE)
+        Gs <- suppressWarnings(as.integer(rownames(B)))
+        if (is.null(rownames(B)) || anyNA(Gs))
+                stop("Row names of the BIC matrix must be the candidate G values.",
+                     call. = FALSE)
+        if (!is.numeric(tau) || length(tau) != 1L || is.na(tau) ||
+            tau <= 0 || tau > 1)
+                stop("`tau` must be a single number in (0, 1].", call. = FALSE)
+        if (is.null(colnames(B)))
+                colnames(B) <- paste0("Region", seq_len(ncol(B)))
+        
+        o  <- order(Gs)
+        B  <- B[o, , drop = FALSE]
+        Gs <- Gs[o]
+        
+        gain  <- B
+        gain[] <- NA_real_
+        first <- integer(ncol(B))
+        for (r in seq_len(ncol(B))) {
+                ok <- !is.na(B[, r])
+                if (!any(ok))
+                        stop(sprintf("%s has no fitted candidate.", colnames(B)[r]),
+                             call. = FALSE)
+                first[r] <- Gs[ok][1]
+                b0   <- B[ok, r][1]
+                span <- max(B[ok, r]) - b0
+                gain[ok, r] <- if (span > 0) (B[ok, r] - b0) / span else 1
+        }
+        if (any(first > 1L))
+                warning(sprintf(paste0(
+                        "Smallest fitted G is above 1 for %s; gain shares use ",
+                        "different baselines and are not comparable across regions. ",
+                        "Scan from n_local_types = 1."),
+                        paste(colnames(B)[first > 1L], collapse = ", ")),
+                        call. = FALSE)
+        sel <- vapply(seq_len(ncol(B)),
+                      function(r) Gs[which(gain[, r] >= tau)[1]], integer(1))
+        structure(stats::setNames(as.list(sel), colnames(B)),
+                  gain = gain, tau = tau, class = "pulse_gain_selection")
+}
+
+#' @rdname select_by_gain
+#' @param ... Unused.
+#' @export
+print.pulse_gain_selection <- function(x, ...) {
+        cat(sprintf("Local types by BIC gain share (tau = %g):\n", attr(x, "tau")))
+        print(unlist(unclass(x)))
+        cat("Pass as `n_local_types =` to get_local_types().\n")
+        invisible(x)
+}

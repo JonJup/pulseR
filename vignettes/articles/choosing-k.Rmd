@@ -9,7 +9,7 @@ knitr::read_chunk("precompute-choosing-k.R")
 
 # Slow steps run once in precompute-choosing-k.R. Paths are relative to
 # vignettes/articles/.
-pc_file <- Sys.getenv("CHOOSING_K_RDS", "precomputed/choosing-k.rds")
+pc_file <- Sys.getenv("CHOOSING_K_RDS", "../../precomputed/choosing-k.rds")
 if (!file.exists(pc_file))
   stop("Run precompute-choosing-k.R first; see the header of that script.")
 pc <- readRDS(pc_file)

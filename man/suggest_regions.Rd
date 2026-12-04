@@ -12,7 +12,6 @@ suggest_regions(
   regions_per_partition = NULL,
   k_base = NULL,
   B = 19,
-  null_trend = 0,
   coarse = NULL,
   rule = c("gap_global", "merge", "slope", "composite", "stab_norm"),
   alpha = 0.05,
@@ -55,10 +54,6 @@ suggest_regions(
 \item{B}{Null replicates. Default 19 (smallest p-value 0.05). 0 skips the
 null; \code{gap_global}, \code{gap}, \code{merge} and \code{stab_norm}
 are then \code{NA}.}
-
-\item{null_trend}{Integer \eqn{\ge 0}. Leading Moran's eigenvectors held 
-fixed in every null replicate (see Details). Default 0: all randomized. As
-in \code{\link{compute_null_baseline}}.}
 
 \item{coarse}{\code{NULL} (default: full pipeline up to
 \code{spectral_max} units, 500 superpixels above) or the number of
@@ -145,9 +140,10 @@ supported, a plausible set, and one suggestion per rule. Fit the chosen
 \strong{Experimental.} The default rule was selected and checked on
 simulated landscapes (N = 1000 units, 6 true regions, one selection seed
 and one held-out seed). There it was exact or within one region in most
-runs at moderate to strong signal. Under weak or graded region boundaries
-it tends to suggest too few regions. Read the \code{$support} table, not
-only \code{$k}.
+runs at moderate to strong signal. 
+Under weak signal it tends to suggest too few regions, and with a smooth
+gradient on top of the regions too many. Read the \code{$support} table,
+not only \code{$k}.
 }
 \section{Fixed resolution}{
 
@@ -171,11 +167,13 @@ Moran eigenvectors of the graph, and the coefficients get random signs,
 the same signs for every column. This keeps each column's mean, variance
 and Moran's I, and the covariances between columns, but removes the
 arrangement. The replicate then reruns the same pipeline (trees, ensemble,
-base consensus, path). The null keeps each column's spatial spectrum but not 
-its phase. A smooth monotone gradient is therefore not part of the null: its
-randomized versions are patchy fields with the same spectrum, which
-contiguous regions fit less well, so \code{CH_FIT} can reject for a
-gradient without discrete regions (\code{STAB} did not in simulations).
+base consensus, path). A smooth gradient is not fully part of the null: the replicates 
+keep its spatial scales but not its single direction, and contiguous regions 
+fit a one-directional gradient better than a random field of the same scales.
+In simulations where a smooth gradient lay on top of real regions, the
+\code{gap_global} rule suggested about half a region too many. Read the
+suggestion together with a map of the path partitions: regions that form
+parallel bands point to a gradient.
 To hold a broad trend fixed, set \code{null_trend}: the projection of
 \code{env} on the first \code{null_trend} Moran eigenvectors (the
 broadest patterns) is the same in every replicate, and only the rest is

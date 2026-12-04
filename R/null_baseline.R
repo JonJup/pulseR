@@ -1,14 +1,15 @@
 #' Spatial null baseline for the Level 1 validity criteria
 #'
-#' Randomises \code{env} by random sign flips of its Moran eigenvector
+#' Randomizes \code{env} by random sign flips of its Moran eigenvector
 #' coefficients (spectral randomisation; Wagner and Dray 2015). This keeps
 #' column means, variances, covariances and each column's Moran's I, and
 #' removes the arrangement. Every edge weight is then recomputed as the
 #' Euclidean distance between the randomised rows of its two end units, and
 #' the Level 1 pipeline (spanning trees, ensemble, consensus, validity
 #' criteria) is rerun at one ensemble configuration and every requested
-#' \code{final_regions}. Each replicate shows what the criteria report for
-#' data that are as spatially smooth as \code{env} but have no discrete regions.
+#' \code{final_regions}. Each replicate shows what the criteria report for data 
+#' that are as spatially smooth as \code{env}, with its spatial patterns placed 
+#' at random.
 #'
 #' @details Edge weights are recomputed as Euclidean distance on \code{env}
 #'   plus the bridge penalty stored on \code{graph} (\code{bridge},
@@ -25,17 +26,6 @@
 #'   attainable p-value is \eqn{1 / (B + 1)}; \code{B = 19} is the minimum for
 #'   a 5\% test.
 #'   
-#'   The null keeps each column's spatial spectrum but not its phase. A
-#'   smooth monotone gradient is therefore not part of the null: its
-#'   randomised versions are patchy fields with the same spectrum, which
-#'   contiguous regions fit less well, so \code{CH_FIT} can reject for a
-#'   gradient without discrete regions (\code{STAB} did not in simulations).
-#'   To hold a broad trend fixed, set \code{null_trend}: the projection of
-#'   \code{env} on the first \code{null_trend} Moran eigenvectors (the
-#'   broadest patterns) is the same in every replicate, and only the rest is
-#'   randomised. This removes gradients from the test, but also part of any
-#'   broad regional signal, so power falls as \code{null_trend} grows.
-#'
 #'   The tree noise multiplier \eqn{\eta} is calibrated to
 #'   \code{target_edge_turnover} on the first replicate and reused for the
 #'   others. Replicates are exchangeable draws from the same spectral null, so
@@ -64,6 +54,20 @@
 #'   that replicate instead of finishing: lower that k, raise
 #'   \code{regions_per_partition}, or drop k from \code{final_regions}.
 #'
+#' @section What a significant result means:
+#'   The null keeps the spatial scales of \code{env} but places its patterns
+#'   at random. A significant result therefore means non-random spatial
+#'   structure: discrete regions, but also a smooth gradient. A gradient that
+#'   runs in one direction across the study area is fitted better by
+#'   contiguous regions than its randomised versions are, so \code{CH_FIT}
+#'   can reject the null for a gradient without discrete regions. In
+#'   simulations it did so for every such landscape, while it stayed at or
+#'   below the nominal rate on landscapes without spatial structure.
+#'   \code{STAB} was not misled by gradients, but had almost no power against
+#'   weak regions. Read a significant \code{CH_FIT} together with a map of the
+#'   regions: bands that follow one direction suggest a gradient rather than
+#'   regions.
+#'
 #' @param graph,env,env_id As in \code{\link{tune_regions}}. \code{env}
 #'   must reproduce the edge weights (see Details); \code{NULL} (default)
 #'   uses the matrix stored on \code{graph}.
@@ -75,8 +79,6 @@
 #' @param size_influence,target_edge_turnover,cut_rule,refine_boundary,min_size
 #'   As in \code{\link{get_regions}}; use the values of the observed run.
 #' @param B Integer. Null replicates. Default 19.
-#' @param null_trend Integer \eqn{\ge 0}. Leading Moran's eigenvectors held 
-#'   fixed in every null replicate (see Details). Default 0: all randomized. 
 #' @param stability_B Integer. Random splits for \code{STAB}; use the value of
 #'   the observed run.
 #' @param stability_k Integer vector: the k values at which \code{STAB} is
@@ -127,7 +129,6 @@ compute_null_baseline <- function(
     refine_boundary = TRUE,
     min_size = 5,
     B = 19,
-    null_trend = 0,
     stability_B = 10,
     stability_k = NULL,
     observed = NULL,
@@ -211,16 +212,12 @@ compute_null_baseline <- function(
       )
   }
   U <- .moran_basis(.unit_adjacency(graph))
-  null_trend <- .check_null_trend(
-    null_trend, 
-    ncol(U)
-  )
   
   eta_null <- NULL
   out <- vector("list", B)
   for (b in seq_len(B)) {
     if (verbose) message(sprintf("Null replicate %d / %d ...", b, B))
-    env_b <- .spectral_randomise(env, U, null_trend)
+    env_b <- .spectral_randomise(env, U)
     g_b   <- graph
     igraph::E(g_b)$weight <- .null_weights(env_b)
     ## The SSD rule and the boundary refinement read the environment
@@ -367,8 +364,7 @@ compute_null_baseline <- function(
       min_size        = min_size,
       stability_k     = stability_k,
       max_fail_share  = max_fail_share,
-      eta             = eta_null, 
-      null_trend      = null_trend
+      eta             = eta_null
       )
   ),
   class = "pulse_null"
@@ -459,9 +455,14 @@ print.pulse_null <- function(x, ...) {
     )
   )
   if (!is.null(x$settings))
-    cat(sprintf("  cut_rule = %s | refine_boundary = %s | min_size = %s | null_trend = %s\n",
-                x$settings$cut_rule, x$settings$refine_boundary, x$settings$min_size,
-                if (is.null(x$settings$null_trend)) 0L else x$settings$null_trend))
+    cat(
+      sprintf(
+        "  cut_rule = %s | refine_boundary = %s | min_size = %s \n",
+         x$settings$cut_rule, 
+        x$settings$refine_boundary, 
+        x$settings$min_size
+        )
+      )
   fs <- x$summary[x$summary$criterion == "CH_FIT", c("final_regions", "n_fail", "fail_share")]
   if (!is.null(fs$n_fail) && any(fs$n_fail > 0L, na.rm = TRUE)) {
     bad <- fs[fs$n_fail > 0L, , drop = FALSE]

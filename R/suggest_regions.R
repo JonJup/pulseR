@@ -8,8 +8,8 @@
 #      boundary refinement. Every candidate k is then read off ONE nested
 #      path: contiguity-constrained Ward merges of the base regions down to 1.
 #      (Removes the rpp = 3k confound; every k is scored on the same object.)
-#   2. B null replicates run the same pipeline on permuted (or spectrally
-#      randomised) env and give a null path each.
+#   2. B null replicates run the same pipeline on spectrally randomized env and 
+#       give a null path each.
 #   3. Rules, all from the stored paths:
 #        gap        null-calibrated gap on log(W_k / W_1), Tibshirani 1-SE rule
 #        merge      fixed-sequence test of the Ward merge cost against the null
@@ -32,9 +32,10 @@
 #' \strong{Experimental.} The default rule was selected and checked on
 #' simulated landscapes (N = 1000 units, 6 true regions, one selection seed
 #' and one held-out seed). There it was exact or within one region in most
-#' runs at moderate to strong signal. Under weak or graded region boundaries
-#' it tends to suggest too few regions. Read the \code{$support} table, not
-#' only \code{$k}.
+#' runs at moderate to strong signal. 
+#' Under weak signal it tends to suggest too few regions, and with a smooth
+#' gradient on top of the regions too many. Read the \code{$support} table,
+#' not only \code{$k}.
 #'
 #' @section Fixed resolution:
 #' One ensemble is built at \code{regions_per_partition} (default
@@ -55,11 +56,13 @@
 #' the same signs for every column. This keeps each column's mean, variance
 #' and Moran's I, and the covariances between columns, but removes the
 #' arrangement. The replicate then reruns the same pipeline (trees, ensemble,
-#' base consensus, path). The null keeps each column's spatial spectrum but not 
-#' its phase. A smooth monotone gradient is therefore not part of the null: its
-#' randomized versions are patchy fields with the same spectrum, which
-#' contiguous regions fit less well, so \code{CH_FIT} can reject for a
-#' gradient without discrete regions (\code{STAB} did not in simulations).
+#' base consensus, path). A smooth gradient is not fully part of the null: the replicates 
+#' keep its spatial scales but not its single direction, and contiguous regions 
+#' fit a one-directional gradient better than a random field of the same scales.
+#' In simulations where a smooth gradient lay on top of real regions, the
+#' \code{gap_global} rule suggested about half a region too many. Read the
+#' suggestion together with a map of the path partitions: regions that form
+#' parallel bands point to a gradient.
 #' To hold a broad trend fixed, set \code{null_trend}: the projection of
 #' \code{env} on the first \code{null_trend} Moran eigenvectors (the
 #' broadest patterns) is the same in every replicate, and only the rest is
@@ -130,9 +133,6 @@
 #' @param B Null replicates. Default 19 (smallest p-value 0.05). 0 skips the
 #'   null; \code{gap_global}, \code{gap}, \code{merge} and \code{stab_norm}
 #'   are then \code{NA}.
-#' @param null_trend Integer \eqn{\ge 0}. Leading Moran's eigenvectors held 
-#'   fixed in every null replicate (see Details). Default 0: all randomized. As
-#'   in \code{\link{compute_null_baseline}}.
 #' @param coarse \code{NULL} (default: full pipeline up to
 #'   \code{spectral_max} units, 500 superpixels above) or the number of
 #'   superpixels, between \code{k_base} and \code{min(N, spectral_max)}.
@@ -232,7 +232,6 @@ suggest_regions <- function(graph,
                             regions_per_partition = NULL,
                             k_base                = NULL,
                             B                     = 19,
-                            null_trend            = 0,
                             coarse                = NULL,
                             rule                  = c("gap_global", "merge", "slope",
                                                       "composite", "stab_norm"),
@@ -357,12 +356,11 @@ suggest_regions <- function(graph,
     } else {
       .moran_basis(.region_adjacency_matrix(path$region))
     }
-    null_trend <- .check_null_trend(null_trend, ncol(U))
     eta_null <- NULL
     for (b in seq_len(B)) {
       if (verbose) message(sprintf("Null replicate %d / %d ...", b, B))
       if (is.null(coarse)) {
-        X_b <- .spectral_randomise(X, U, null_trend)
+        X_b <- .spectral_randomise(X, U)
         g_b <- graph
         igraph::E(g_b)$weight <- .edge_weights_from_env(graph, X_b)
         g_b <- igraph::set_graph_attr(g_b, "env", X_b)
@@ -382,7 +380,7 @@ suggest_regions <- function(graph,
       } else {
         rg  <- path$region
         M   <- rg$S / rg$n
-        M_b <- .spectral_randomise(M, U, null_trend)
+        M_b <- .spectral_randomise(M, U)
         p   <- .ward_path(rg$pairs, rg$n, M_b * rg$n, rg$W_within)
         pb  <- list(p = p, s = NULL)
       }
@@ -410,8 +408,7 @@ suggest_regions <- function(graph,
     random = rnd,
     settings = list(k_range = k_range, k_base = k_base, regions_per_partition = rpp,
                     N_tree = N_tree, B = B, 
-                    null = if (null_trend > 0) sprintf("spectral, trend %d", null_trend) else "spectral",
-                    null_trend = null_trend,
+                    null = "spectral",
                     coarse = coarse, 
                     rule = rule,
                     alpha = alpha, 
@@ -835,30 +832,15 @@ suggest_regions <- function(graph,
 
 #' Spectral randomisation: random signs on the Moran coefficients, the same
 #' sign for every column. Keeps column means, variances, covariances and
-#' Moran's I exactly. U is ordered by decreasing Moran eigenvalue, so its
-#' first columns are the broadest patterns; the first `n_trend` keep their
-#' sign, so that part of X (its trend) is identical in every replicate.
-#' The same number of signs is drawn for any n_trend, so replicates with
-#' different n_trend use the same RNG stream.
+#' Moran's I exactly.
 #' @keywords internal
 #' @noRd
-.spectral_randomise <- function(X, U, n_trend = 0L) {
+.spectral_randomise <- function(X, U) {
   mu <- colMeans(X)
   Xc <- X - rep(mu, each = nrow(X))
   Cf <- crossprod(U, Xc)
   s  <- sample(c(-1, 1), nrow(Cf), replace = TRUE)
-  if (n_trend > 0L) s[seq_len(n_trend)] <- 1
   U %*% (s * Cf) + rep(mu, each = nrow(X))
-}
-
-#' @keywords internal
-#' @noRd
-.check_null_trend <- function(null_trend, n_basis) {
-  if (!is.numeric(null_trend) || length(null_trend) != 1L || is.na(null_trend) ||
-      null_trend < 0 || null_trend != round(null_trend) || null_trend >= n_basis)
-    stop(sprintf("`null_trend` must be one whole number from 0 to %d.", n_basis - 1L),
-         call. = FALSE)
-  as.integer(null_trend)
 }
 
 # --------------------------------------------------------------------------- *
