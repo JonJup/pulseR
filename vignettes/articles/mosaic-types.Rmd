@@ -259,7 +259,7 @@ Before you keep a kernel, refit and compare:
 ```{r kernel-fit}
 fit_k0 <- get_mosaic_types(sig_k0, 2:5, seed = 1, verbose = FALSE)
 fit_k1 <- get_mosaic_types(sig_k1, 2:5, seed = 1, verbose = FALSE)
-c(k_none = fit_k0$k_sel, k_gaussian = fit_k1$k_sel)
+c(k_none = fit_k0$n_mosaic_types, k_gaussian = fit_k1$n_mosaic_types)
 table(none = fit_k0$hard_labels, gaussian = fit_k1$hard_labels)
 ```
 
@@ -608,13 +608,13 @@ Let's check:
 ```{r pam}
 mos_dmm <- get_mosaic_types(sig, 2:5, seed = 1, verbose = FALSE)
 mos_pam <- get_mosaic_types(sig, 2:5, method = "pam", seed = 1, verbose = FALSE)
-c(dmm = mos_dmm$k_sel, pam = mos_pam$k_sel)
+c(dmm = mos_dmm$n_mosaic_types, pam = mos_pam$n_mosaic_types)
 table(dmm = mos_dmm$hard_labels, pam = mos_pam$hard_labels)
 
 top <- function(m) mean(apply(m$memberships, 1, max))
-pam_15 <- get_mosaic_types(sig, mos_pam$k_sel, method = "pam", fuzziness = 1.5,
+pam_15 <- get_mosaic_types(sig, mos_pam$n_mosaic_types, method = "pam", fuzziness = 1.5,
                            seed = 1, verbose = FALSE)
-pam_30 <- get_mosaic_types(sig, mos_pam$k_sel, method = "pam", fuzziness = 3,
+pam_30 <- get_mosaic_types(sig, mos_pam$n_mosaic_types, method = "pam", fuzziness = 3,
                            seed = 1, verbose = FALSE)
 c(pam_1.5 = top(pam_15), pam_2 = top(mos_pam), pam_3 = top(pam_30))
 ```
@@ -641,7 +641,7 @@ If you are setting up Level 3 for a new data set, this order saves time:
    If you add one, fix `sigma` in map units.
 4. **Check saturation.**
    If it is above 0.3 at a sensible order, reduce the number of classes or smooth.
-5. **Choose the number of types** with ICL, and look at the whole `validity` table, not only `k_sel`.
+5. **Choose the number of types** with ICL, and look at the whole `validity` table, not only `n_mosaic_types`.
 6. **Add `configuration`** only when arrangement is part of your question.
    And test the settings on a landscape where you know the answer.
 
@@ -656,7 +656,7 @@ Here is where to find each one:
 | `k_order`, kernel, `sigma`, `exclude_bridges` | `sig` (printed) |
 | Saturation | `mos$validity$SAT` |
 | Smoothing and the similarity used | Your code |
-| Method, selection metric, number of types | `mos$method`, `mos$k_sel`, `mos$validity` |
+| Method, selection metric, number of types | `mos$method`, `mos$n_mosaic_types`, `mos$validity` |
 | Temperature (DMM) or `fuzziness` (PAM) | `mos$dmm_control$temperature`, your call |
 | Configuration settings | `attr(cf, "lags")`, `attr(cf, "k_order")`, `mos$configuration` |
 

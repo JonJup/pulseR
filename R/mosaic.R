@@ -868,13 +868,22 @@ get_mosaic_types <- function(signatures,
                 sat  <- check_signature_saturation(compute_signature_distance(S[isat, , drop = FALSE], distance),
                                              distance)
         }
-        if (is.finite(sat) && sat > 0.3)
-                warning(sprintf(paste0("%.0f%% of signature pairs sit at the %s ceiling. ",
-                                       "Signatures barely overlap, so any partition of them ",
-                                       "is close to arbitrary. Smooth with smooth_signatures(), ",
-                                       "aggregate to region level, or raise k."),
-                                100 * sat, distance), call. = FALSE)
-        
+        if (is.finite(sat) && sat > 0.3){
+                if (method == "pam"){
+                        warning(sprintf(paste0("%.0f%% of signature pairs sit at the %s ceiling. ",
+                                               "Signatures barely overlap, so any partition of them ",
+                                               "is close to arbitrary. Smooth with smooth_signatures(), ",
+                                               "aggregate to region level, or raise k."),
+                                        100 * sat, distance), call. = FALSE)
+                } else {
+                        message(sprintf(paste0("%.0f%% of signature pairs share almost no class pair. ",
+                                               "The DMM does not fit on this distance, but each window ",
+                                               "carries little information, so expect diffuse memberships. ",
+                                               "smooth_signatures(), region-level input or a larger k_order ",
+                                               "sharpens them."),
+                                        100 * sat))
+                }
+        }
         if (crisp && method == "pam" && metric != "silhouette") {
                 if (verbose) message("Fuzzy metrics are degenerate with crisp = TRUE; using 'silhouette'.")
                 metric <- "silhouette"
