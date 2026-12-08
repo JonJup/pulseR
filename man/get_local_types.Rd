@@ -48,6 +48,11 @@ or the \code{igraph} object from \code{\link{add_edge_weight}} (its
 \code{polygon_id} vertex attribute is used). Requires an
 \code{ID}/\code{id} column in \code{env}. Default \code{NULL}.}
 
+\item{variables}{\code{NULL} (default) uses every numeric column of 
+\code{env} except an \code{ID}/\code{id} column, columns in 
+\code{non_value_cols}, and columns whose names start with \code{true_} 
+(dropped with a message).}
+
 \item{non_value_cols}{Character vector of identifier columns to exclude
 (e.g. \code{"ID"}). Default \code{NULL}.}
 
@@ -76,13 +81,13 @@ homogeneous regions get low weights and small cores; prefer
 \item{model_name}{Character vector of candidate \pkg{mclust} covariance
 models, compared by weighted BIC within each region. Default
 \code{c("VVV", "EEE", "VVI", "VII")}: full, shared full, diagonal,
-spherical. Pass \code{"VVV"} to reproduce the single-family behaviour of
+spherical. Pass \code{"VVV"} to reproduce the single-family behavior of
 earlier versions. \code{"EEI"} and \code{"EII"} are valid but excluded
 by default: weighted EM for equal-volume models can need ~40x more
 iterations than \code{"VVV"}. With a single predictor the names are
 mapped to \code{"E"}/\code{"V"}.}
 
-\item{scale}{Logical. Standardise every predictor over all units before
+\item{scale}{Logical. Standardize every predictor over all units before
 fitting (default \code{TRUE}), so results do not depend on predictor
 units. With \code{FALSE}, models whose fit depends on units
 (\code{"VVI"}, \code{"VII"} and the other diagonal or spherical
@@ -104,7 +109,7 @@ singular covariance. \code{FALSE} (default) keeps it everywhere and fits
 the affected regions with the \pkg{mclust} default prior whose
 \code{scale} is computed from the covariance of all units instead of the
 region's own units. \code{TRUE} drops it from \emph{all} regions (the
-behaviour of earlier versions), with a warning. Dropping is also used, with
+behavior of earlier versions), with a warning. Dropping is also used, with
 a warning, when \code{prior} is \code{NULL} or not the default prior.
 Predictors constant across all units are always dropped, with a warning.}
 
@@ -112,18 +117,13 @@ Predictors constant across all units are always dropped, with a warning.}
 from a region's fit. Default 1e-6.}
 
 \item{prior}{Prior passed to \code{\link[mclust]{me.weighted}}. Default
-\code{mclust::priorControl()}; \code{NULL} disables regularisation (and
-forces \code{drop_constant = TRUE} behaviour, see above).}
+\code{mclust::priorControl()}; \code{NULL} disables regularization (and
+forces \code{drop_constant = TRUE} behavior, see above).}
 
 \item{keep_models}{Logical. Return the selected fits (with the large
 \code{$z} slot stripped). Default \code{TRUE}.}
 
 \item{verbose}{Logical. Report progress. Default \code{FALSE}.}
-
-\item{variables:}{\code{NULL} (default) uses every numeric column of 
-\code{env} except an \code{ID}/\code{id} column, columns in 
-\code{non_value_cols}, and columns whose names start with \code{true_} 
-(dropped with a message).}
 }
 \value{
 \code{print.pulse_local_types} returns \code{x} invisibly.
@@ -131,7 +131,7 @@ forces \code{drop_constant = TRUE} behaviour, see above).}
 An object of class \code{"pulse_local_types"}: a list with
   \describe{
     \item{\code{memberships}}{N x sum(G_r) matrix, rows sum to 1.}
-    \item{\code{weighted}}{The same matrix before row-normalisation.}
+    \item{\code{weighted}}{The same matrix before row normalization.}
     \item{\code{hard_labels}}{Integer vector: column of the most probable
       local type within the unit's Level 1 hard region
       (\code{region_labels}), so \code{key$region[hard_labels] == region_labels}.
@@ -150,7 +150,7 @@ An object of class \code{"pulse_local_types"}: a list with
       weighted BIC over covariance models for each G; \code{NA} where G was 
       not a candidate for that region.}
     \item{\code{BIC_by_model}}{G x model x region array of weighted BIC
-      values; \code{NA} where a candidate was in feasible or failed.}
+      values; \code{NA} where a candidate was infeasible or failed.}
     \item{\code{model_names}}{Selected covariance model per region.}
     \item{\code{models}}{Selected fits, or \code{NULL}.}
     \item{\code{constant}}{Logical predictor x region matrix: \code{TRUE}
@@ -168,12 +168,14 @@ and concatenating the weighted component probabilities into a single wide
 matrix.
 }
 \details{
-For region \eqn{r}, every unit carries a weight \eqn{w_{ir}} — its membership
+For region \eqn{r}, every unit carries a weight \eqn{w_{ir}}: its membership
 in (or cohesion for) that region. Units with \eqn{w_{ir} \ge}
 \code{cutoff} form the region's \emph{core} and provide the model-based
-hierarchical initialisation (\code{\link[mclust]{hc}} +
+hierarchical initialization (\code{\link[mclust]{hc}} +
 \code{\link[mclust]{hclass}}); every other unit starts from a flat
-\eqn{1/G} row. The EM step (\code{\link[mclust]{me.weighted}}) then runs on
+\eqn{1/G} row. The core is used for the start because boundary units mix
+two regions and would blur the initial partition; EM then lets them in with
+their weights. The EM step (\code{\link[mclust]{me.weighted}}) then runs on
 all units with \eqn{w_{ir} >} \code{weight_eps}, weighted by \eqn{w_{ir}},
 so a unit informs a region's mixture in proportion to how much it belongs
 to that region.
@@ -188,7 +190,8 @@ shared, diagonal or spherical covariances instead of failing.
 The hierarchical initialization uses \code{"VVV"} when a region's core has
 more units than predictors and \code{"EII"} otherwise. It is computed once
 per region and shared by every candidate model, so all candidates start
-from the same partition.
+from the same partition and BIC differences reflect the model, not the
+start.
 
 The membership of local type \eqn{k} of region \eqn{r} is \eqn{w_{ir} z_{irk}}:
 Level 1 region membership × within-region type probability. These products

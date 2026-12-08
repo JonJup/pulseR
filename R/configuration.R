@@ -1,19 +1,24 @@
-# =============================================================================
-# pulseR — LEVEL 3: label-invariant configuration features
+# =============================================================================*
+# Level 3: label-invariant configuration features
 #
-# WHY        The co-occurrence signature is label-dependent: a unit inside a
-#            type-1 patch looks "pure 1:1", inside a type-3 patch "pure 3:3".
-#            Zones that differ only in arrangement (patchy vs mixed, same types
-#            in the same shares) are then unions of several signature profiles,
-#            and a mixture with one profile per component cannot recover them.
-# WHAT       For each unit and graph lag d, the share of unit pairs at distance d
-#            that carry the same type, compared with the share expected if the
-#            same units were arranged at random (composition-adjusted, kappa-
-#            style). Renaming the types leaves every feature unchanged.
-# USE        Pass the result as `configuration` to get_mosaic_types(). The
-#            signatures then carry composition (label-specific) and this matrix
-#            carries arrangement (label-invariant).
-# =============================================================================
+# Why:  The co-occurrence signature is label-dependent: a unit inside a
+#       type-1 patch looks "pure 1:1", inside a type-3 patch "pure 3:3".
+#       Zones that differ only in arrangement (patchy vs mixed, same types
+#       in the same shares) are then unions of several signature profiles,
+#       and a mixture with one profile per component cannot recover them.
+# What: For each unit and graph lag d, the share of unit pairs at distance d
+#       that carry the same type, compared with the share expected if the
+#       same units were arranged at random (composition-adjusted, kappa-
+#       style). Renaming the types leaves every feature unchanged.
+# Use:  Pass the result as `configuration` to get_mosaic_types(). The
+#       signatures then carry composition (label-specific) and this matrix
+#       carries arrangement (label-invariant).
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Configuration features ----
+# -----------------------------------------------------------------------------*
 
 
 #' Label-invariant configuration features for every polygon
@@ -33,7 +38,7 @@
 #'
 #' For lag \eqn{d}, unit \eqn{u} contributes the summed similarity to all units
 #' exactly \eqn{d} steps away, and the number of such units. Both are summed
-#' over the focal's neighbourhood with the same weights as
+#' over the focal's neighborhood with the same weights as
 #' \code{\link{compute_all_signatures}}, giving the observed same-type share
 #' \eqn{q_d}. The share expected under random arrangement of the window's units
 #' is \eqn{e = \lVert \bar p \rVert^2}, with \eqn{\bar p} the weighted mean of
@@ -67,7 +72,7 @@
 #' lags up to about the band width: \code{1:2} for bands 1–2 units wide.
 #'
 #' \strong{Zone-scale smoothing.} With \code{smooth_k > 0}, each feature is
-#' replaced by its weighted mean over the order-\code{smooth_k} neighbourhood
+#' replaced by its weighted mean over the order-\code{smooth_k} neighborhood
 #' (same weights as above; \code{NA} values are skipped). Patch interiors and
 #' patch edges of one zone then share one value, so a mixture component can
 #' describe the zone instead of splitting it into "interior" and "edge" units.
@@ -78,17 +83,17 @@
 #' Several lags describe grain: \eqn{\kappa_d} stays high across lags in coarse
 #' patches and falls quickly in fine ones.
 #'
-#' \strong{Scale.} Use a neighbourhood (\code{k_order}) at least as wide as the
+#' \strong{Scale.} Use a neighborhood (\code{k_order}) at least as wide as the
 #' largest lag, and wide enough to contain a few patches. Units deep inside a
 #' patch otherwise see only that patch.
 #'
 #' @param mosaic_input Numeric \eqn{n \times c} membership matrix, or the list
 #'   returned by \code{\link{as_mosaic_input}}.
 #' @param graph An \code{igraph} adjacency graph, vertices in row order.
-#' @param k_order Neighbourhood order of the window the features are summed
+#' @param k_order Neighborhood order of the window the features are summed
 #'   over.
 #' @param lags Integer graph lags. Default \code{1:3}.
-#' @param coords,kernel,sigma Neighbourhood weighting, as in
+#' @param coords,kernel,sigma Neighborhood weighting, as in
 #'   \code{\link{compute_all_signatures}}.
 #' @param k_reference Order of the reference window for the expected share.
 #'   Default \code{2 * k_order}. Make it wider than the largest patch. Cost
@@ -166,7 +171,7 @@ compute_configuration <- function(mosaic_input, graph, k_order,
                 warning("`k_order` (", k_order, ") is below the largest lag (", max(lags),
                         "). Each window then holds few pairs at that lag.", call. = FALSE)
 
-        ## Unit-length rows: similarity = cosine, so fuzziness does not mimic mixing.
+        # Unit-length rows: similarity = cosine, so fuzziness does not mimic mixing.
         nrm <- sqrt(rowSums(P^2))
         Pn  <- P / ifelse(nrm > 0, nrm, 1)
 
@@ -180,6 +185,9 @@ compute_configuration <- function(mosaic_input, graph, k_order,
         if (verbose) message(sprintf("Lag shells up to d = %d for %d polygons ...", d_max, n))
         same <- cnt <- matrix(0, n, length(lags))
         dir6 <- if (aniso) array(0, c(n, 6L, length(anisotropy_lags))) else NULL
+        # Lag shells come from successive powers of (A + I): the units first reached
+        # at step d are exactly d steps away. Graph steps, not map distance, so the
+        # lag means the same thing on irregular polygons as on a grid.
         R_prev <- Matrix::Diagonal(n)                 # pattern of (A + I)^0
         R_cur  <- R_prev
         for (d in seq_len(d_max)) {
@@ -212,6 +220,9 @@ compute_configuration <- function(mosaic_input, graph, k_order,
         e <- rowSums(pbar^2)
 
         q <- S_w / ifelse(C_w > 0, C_w, NA_real_)
+        # Chance-corrected agreement in the form of Cohen's kappa: 0 when same-type
+        # pairs are as frequent as the reference composition predicts, 1 when every
+        # pair at this lag is same-type.
         kap <- (q - e) / pmax(1 - e, kappa_floor)
         colnames(kap) <- paste0("kappa_lag", lags)
         colnames(q)   <- paste0("same_lag", lags)
@@ -230,6 +241,8 @@ compute_configuration <- function(mosaic_input, graph, k_order,
                 an[!is.finite(an)] <- NA_real_
                 kap <- cbind(kap, an)
         }
+        # Smoothing averages over available values only (NA skipped), so units
+        # whose own window lacks a lag still get a zone value from their neighbors.
         if (smooth_k > 0L) {
                 if (verbose) message(sprintf("Zone-scale smoothing (k = %d) ...", smooth_k))
                 Ws <- compute_neighbourhood_weights(get_reachability(graph, smooth_k),
@@ -276,11 +289,14 @@ print.pulse_configuration <- function(x, ...) {
         invisible(x)
 }
 
+# -----------------------------------------------------------------------------*
+# 2. Internal helpers ----
+# -----------------------------------------------------------------------------*
 
-## Per-unit sums over the pairs in shell Sh: similarity, similarity x cos 2theta,
-## similarity x sin 2theta, cos 2theta, sin 2theta, count. n x 6. Pairs with
-## coincident centroids carry no direction and are skipped. Chunked so memory
-## stays bounded on large graphs.
+# Per-unit sums over the pairs in shell Sh: similarity, similarity x cos 2theta,
+# similarity x sin 2theta, cos 2theta, sin 2theta, count. n x 6. Pairs with
+# coincident centroids carry no direction and are skipped. Chunked so memory
+# stays bounded on large graphs.
 .direction_sums <- function(Sh, Pn, coords, chunk = 1e6) {
         n  <- nrow(Pn)
         T  <- methods::as(Sh, "TsparseMatrix")

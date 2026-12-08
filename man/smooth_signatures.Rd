@@ -27,7 +27,7 @@ error: pass \code{class_similarity} instead.}
 \item{within_region}{Similarity between two local types of the same region.
 Default 0.5.}
 
-\item{renormalise}{Renormalise rows to sum to one. Default \code{TRUE}.}
+\item{renormalise}{Renormalize rows to sum to one. Default \code{TRUE}.}
 }
 \value{
 Smoothed signature matrix, same dimensions.
@@ -36,13 +36,13 @@ Smoothed signature matrix, same dimensions.
 Jensen-Shannon, Hellinger and every other bin-wise divergence treat class
 pairs as exchangeable labels: "type 3 beside type 4" and "type 3 beside type
 40" are equally different from "type 3 beside type 3". Once the class count
-grows, neighbourhood signatures have almost disjoint support and every
-distance sits at the metric's ceiling — the partition is then noise. See
-\code{\link{check_signature_saturation}}.
+grows, neighborhood signatures have almost disjoint support and every
+distance sits at the metric's ceiling, so any partition of them is noise.
+See \code{\link{check_signature_saturation}}.
 }
 \details{
 Smoothing the signature over a similarity kernel on class pairs fixes this at
-the source and costs one matrix product. It is a linearised stand-in for an
+the source and costs one matrix product. It is a linearized stand-in for an
 optimal-transport distance with the same ground cost, without the dependency
 or the per-pair Sinkhorn iterations.
 }

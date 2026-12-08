@@ -29,8 +29,7 @@ A \code{patchwork} object if \pkg{patchwork} is installed, otherwise a
   list of \code{ggplot} objects.
 }
 \description{
-Supersedes \code{plot_region_local()}. Pass whichever levels you have; panels are
-laid out in order. Region and local-type panels share one palette so the
+Pass whichever levels you have; panels are laid out in order. Region and local-type panels share one palette so the
 nesting is visible. Meta-type and mosaic panels deliberately do not, because
 they are not nested in the regions and a shared palette would imply they were.
 }

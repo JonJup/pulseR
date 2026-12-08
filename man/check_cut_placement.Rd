@@ -63,6 +63,7 @@ Only \code{cut_rule = "propensity"} is simulated. The default
 already contains a size term, so the floor and ceiling below do not
 apply to it. For an SSD ensemble use \code{\link{check_cut_frequency}}
 with a \code{weight_exponent = 0} reference ensemble.
+
 Each cut edge gets its within-tree weight percentile (mid-ranks, 0 to 1).
 Two reference rows anchor the scale: \code{"random"} (uniform cuts, the
 floor) and \code{size_influence = 0} (environment only, the ceiling).
@@ -74,7 +75,7 @@ All settings reuse the same exponential draws per tree (common random
 numbers), so differences between rows are due to \code{size_influence},
 not to sampling noise.
 
-Only cutting is simulated; pieces are not labelled. Cost is
+Only cutting is simulated; pieces are not labeled. Cost is
 \code{N_tree} x \code{length(size_influence)} partial sorts of \eqn{N - 1}
 keys plus one subtree-size pass per tree: seconds on 10^4 units,
 about a minute per 100 trees on 2.7 x 10^5.

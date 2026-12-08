@@ -2,12 +2,12 @@
 % Please edit documentation in R/plots.R
 \name{fade_by_confidence}
 \alias{fade_by_confidence}
-\title{Fade a colour toward neutral in proportion to confidence}
+\title{Fade a color toward neutral in proportion to confidence}
 \usage{
 fade_by_confidence(cols, w, floor = 0.12, to_l = 88)
 }
 \arguments{
-\item{cols}{Character vector of hex colours.}
+\item{cols}{Character vector of hex colors.}
 
 \item{w}{Numeric confidence in \code{[0, 1]}, same length.}
 
@@ -16,11 +16,11 @@ fade_by_confidence(cols, w, floor = 0.12, to_l = 88)
 \item{to_l}{Numeric. Luminance the fully-uncertain end moves toward.}
 }
 \value{
-Character vector of hex colours.
+Character vector of hex colors.
 }
 \description{
 Hue carries the class, chroma carries the confidence. A unit the ensemble
-never settled on comes out near-grey, which is the honest rendering for a
+never settled on comes out near-gray, which is the honest rendering for a
 probabilistic typology and makes transition zones visible without a second
 panel.
 }

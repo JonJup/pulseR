@@ -1,9 +1,14 @@
-# -----------------------------------------------------------------------------
+# =============================================================================*
 # Distributions of assignment certainty and margin across typology levels
 #
 # Neither figure needs geometry: both read only the membership matrices, so
 # they run on a headless node straight after fitting.
-# -----------------------------------------------------------------------------
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Exported plots ----
+# -----------------------------------------------------------------------------*
 
 #' Distribution of assignment certainty across typology levels
 #'
@@ -125,13 +130,15 @@ plot_margin <- function(regions = NULL, local = NULL, meta = NULL, mosaic = NULL
 }
 
 
-# -----------------------------------------------------------------------------
-# Internals
-# -----------------------------------------------------------------------------
+# -----------------------------------------------------------------------------*
+# 2. Internals ----
+# -----------------------------------------------------------------------------*
 
 .UNCERTAINTY_LEVELS <- c(regions = "Regions", local = "Local types",
                          meta = "Meta-types", mosaic = "Mosaic types")
 
+# Okabe-Ito colors: distinguishable with the common forms of color-vision
+# deficiency, and fixed per level so a level keeps its color across figures.
 .UNCERTAINTY_COLS <- c("Regions" = "#0072B2", "Local types" = "#009E73",
                        "Meta-types" = "#E69F00", "Mosaic types" = "#CC79A7")
 
@@ -177,14 +184,17 @@ plot_margin <- function(regions = NULL, local = NULL, meta = NULL, mosaic = NULL
         marg <- t2$first - t2$second
         switch(slot,
                regions = {
+                       # Own-region Pi, not the row maximum: after contiguity repair a unit can sit
+                       # in a region that is not its largest membership, and the plot should show
+                       # that.
                        cert <- .confidence_vec(x, "certainty")
                        k    <- rep(ncol(U), N)
                },
                local = {
-                       ## Within-region type probability z of the assigned
-                       ## region: the region's columns of `weighted` (= w * z),
-                       ## renormalised. Certainty and margin then have the
-                       ## 1/k and 0 floors with k = types in that region.
+                       # Within-region type probability z of the assigned
+                       # region: the region's columns of `weighted` (= w * z),
+                       # renormalized. Certainty and margin then have the
+                       # 1/k and 0 floors with k = types in that region.
                        reg  <- x$key$region
                        Zw   <- if (is.null(x$weighted)) U else x$weighted
                        r_i  <- reg[x$hard_labels]

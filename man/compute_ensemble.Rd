@@ -92,7 +92,7 @@ current stream, so \code{set.seed()} before the call still works.}
 \item{...}{Further arguments passed to or from other methods (unused).}
 }
 \value{
-An object of class \code{"pulse_ensemble"} — a list with:
+An object of class \code{"pulse_ensemble"}: a list with
   \describe{
     \item{\code{memberships}}{Integer matrix (\code{N x N_tree}). Each column
       is a region assignment from one spanning tree.}
@@ -117,4 +117,11 @@ vertex's piece label. Edges are drawn without replacement by an exponential
 race on the log propensity
 \eqn{\gamma \log w_e + \alpha \log s_e - \lambda u 1[e \text{ within prior}]},
 where \eqn{s_e = n_c (N - n_c) / N} is the size balance of the cut.
+}
+\details{
+The exponential race (Efraimidis and Spirakis 2006) draws edges without
+replacement with probabilities proportional to \eqn{\pi_e}. Without the
+size term, most cuts would split off a leaf or a short branch: a spanning
+tree has far more edges near its tips than edges that split it into two
+sizable halves.
 }

@@ -2,7 +2,7 @@
 % Please edit documentation in R/mosaic.R
 \name{compute_mosaic_contrast}
 \alias{compute_mosaic_contrast}
-\title{Signature contrast against the immediate neighbourhood}
+\title{Signature contrast against the immediate neighborhood}
 \usage{
 compute_mosaic_contrast(signatures, graph)
 }
@@ -16,9 +16,9 @@ Numeric vector of length \eqn{n}.
 }
 \description{
 Mean absolute difference between each polygon's signature and the mean of its
-graph neighbours'. Near-zero everywhere means the large contiguous mosaics
+graph neighbors'. Near-zero everywhere means the large contiguous mosaics
 are a real property of the landscape; sizeable contrasts that nevertheless
-cluster into big blobs mean the overlapping neighbourhoods have smoothed real
+cluster into big blobs mean the overlapping neighborhoods have smoothed real
 structure away, and the kernel bandwidth should be tightened or the
-neighbourhood order reduced.
+neighborhood order reduced.
 }

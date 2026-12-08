@@ -1,20 +1,18 @@
 # =============================================================================*
-# pulseR — LEVEL 2b: meta-types
+# Level 2b: meta-types
 #
-# Why this exists
-# ---------------*
-# A local type belongs to exactly one region by construction, so knowing a
+# Why: A local type belongs to exactly one region by construction, so knowing a
 # unit's local type tells you its region with certainty. Any signature
 # built on local types therefore encodes region identity, and the mosaic level
-# recovers the region map (ARI 0.79 in the test case) while its distance matrix
-# saturates, because two neighbourhoods in different regions share no classes at
-# all.
+# recovers the region map (ARI 0.79 in a test landscape) while its distance
+# matrix saturates, because two neighborhoods in different regions share no
+# classes at all.
 #
 # Merging local types ACROSS regions by how much their environmental densities
 # overlap breaks that determinism. A meta-type occurs in several regions, so two
-# distant neighbourhoods can share classes, signatures overlap, and what is left
-# for the mosaic level to find is configuration -- which types sit next to which
-# -- rather than location.
+# distant neighborhoods can share classes, signatures overlap, and what is left
+# for the mosaic level to find is configuration (which types sit next to which)
+# rather than location.
 #
 # The test of whether it worked is not cluster quality. It is whether meta-types
 # cross regions: see the `crossing` element and the print method.
@@ -24,9 +22,13 @@
 
 
 # -----------------------------------------------------------------------------*
-# 1. Distances between local types
+# 1. Distances between local types ----
 # -----------------------------------------------------------------------------*
 
+#' Mean and covariance of every local type, in local-type key order
+#'
+#' Read from the stored mclust fits, so meta-types compare the fitted
+#' densities rather than the units currently assigned to each type.
 #' @keywords internal
 #' @noRd
 .local_gaussians <- function(local) {
@@ -38,8 +40,8 @@
                 fit <- local$models[[r]]
                 if (is.null(fit$parameters$mean))
                         stop(sprintf("Model for region %d has no parameters.", r), call. = FALSE)
-                ## d x G. With one predictor mclust stores the means as a
-                ## length-G vector, which as.matrix() would turn into G x 1.
+                # d x G. With one predictor mclust stores the means as a
+                # length-G vector, which as.matrix() would turn into G x 1.
                 M <- matrix(fit$parameters$mean, nrow = length(local$variables))
                 V <- fit$parameters$variance
                 G <- ncol(M)
@@ -55,11 +57,15 @@
         list(mu = mu, sigma = Sg, names = nm, region = reg)
 }
 
+#' Covariance matrix of component g from any mclust variance structure
+#'
+#' Local types are fitted with several covariance models, and each stores
+#' its variances in a different slot.
 #' @keywords internal
 #' @noRd
 .mclust_sigma <- function(V, g, d) {
-        ## [[ ]] instead of $: `V$sigma` partially matches `sigmasq`, the slot
-        ## mclust uses for one-predictor fits.
+        # [[ ]] instead of $: `V$sigma` partially matches `sigmasq`, the slot
+        # mclust uses for one-predictor fits.
         if (!is.null(V[["sigma"]])) return(matrix(V[["sigma"]][, , g], d, d))
         if (!is.null(V[["Sigma"]])) return(matrix(V[["Sigma"]], d, d))  # shared across G
         if (!is.null(V[["cholsigma"]])) {
@@ -73,6 +79,11 @@
              call. = FALSE)
 }
 
+#' Small ridge on the diagonal before Cholesky and solve
+#'
+#' Relative to the mean variance, so it is scale-free. It keeps the
+#' distances defined for types whose covariance is near-singular (few units,
+#' or a predictor almost constant within the type).
 #' @keywords internal
 #' @noRd
 .ridge <- function(S, eps = 1e-8) S + diag(eps * mean(diag(S)) + 1e-12, nrow(S))
@@ -120,7 +131,9 @@
 #'   are matched by name to \code{local$variables}; column order and extra
 #'   columns do not matter.
 #' @param n_sample Rows sampled for the empirical comparison. Default 20000.
-#' @param variables Use a subset of local$variables; the Gaussians are reduced to it, which is exact for a Gaussian.
+#' @param variables Optional subset of \code{local$variables}. The Gaussians
+#'   are reduced to it by taking the matching entries of the means and
+#'   covariances, which gives the exact marginal Gaussian.
 #' @param seed Seed for that sample, restored on exit. \code{NULL} (default)
 #'   uses the current RNG stream.
 #' @return A \code{dist} over the local types, with type names as labels.
@@ -134,9 +147,7 @@ compute_local_type_distance <- function(
                 seed = NULL) {
         method <- match.arg(method)
         gs <- .local_gaussians(local)
-        # How many components?
         C  <- length(gs$mu)
-        # vector of local variables
         vi <- seq_along(local$variables)
         if (!is.null(variables)) {
                 if (!is.character(variables) || !length(variables) || anyDuplicated(variables))
@@ -152,8 +163,8 @@ compute_local_type_distance <- function(
                 if (is.null(env)) stop("`method = \"empirical\"` needs `env`.", call. = FALSE)
                 if (!is.data.frame(env) && !is.matrix(env))
                         stop("`env` must be a data frame, sf object or matrix.", call. = FALSE)
-                ## sf keeps its geometry column under `[`, which as.matrix() would
-                ## turn into a list matrix.
+                # sf keeps its geometry column under `[`, which as.matrix() would
+                # turn into a list matrix.
                 if (inherits(env, "sf")) env <- sf::st_drop_geometry(env)
                 vars <- local$variables[vi]
                 miss <- setdiff(vars, colnames(env))
@@ -168,21 +179,21 @@ compute_local_type_distance <- function(
                         .local_seed(seed)
                         env <- env[sort(sample.int(N, n_sample)), , drop = FALSE]
                 }
-                ## Select by name, so column order and extra columns in `env`
-                ## do not matter.
+                # Select by name, so column order and extra columns in `env`
+                # do not matter.
                 X <- as.matrix(env[, vars, drop = FALSE])
                 if (!is.numeric(X))
                         stop("`env` columns ", paste(vars, collapse = ", "),
                              " must be numeric.", call. = FALSE)
-                ## Standardise ONCE, into the coordinates the Gaussians were fitted
-                ## in. `scaling` is stored for all of local$variables (same order),
-                ## so it is indexed by `vi` like the Gaussians above.
+                # Standardize once, into the coordinates the Gaussians were fitted
+                # in. `scaling` is stored for all of local$variables (same order),
+                # so it is indexed by `vi` like the Gaussians above.
                 if (!is.null(local$scaling))
                         X <- sweep(sweep(X, 2L, local$scaling$center[vi], "-"), 2L,
                                    local$scaling$scale[vi], "/")
-                ## Column c = the density of type c over the sampled units,
-                ## normalised to a distribution. Bhattacharyya coefficient between
-                ## columns then measures overlap where the data actually live.
+                # Column c = the density of type c over the sampled units,
+                # normalized to a distribution. Bhattacharyya coefficient between
+                # columns then measures overlap where the data actually live.
                 L <- vapply(seq_len(C), function(c)
                         .log_dmvn(X, gs$mu[[c]], gs$sigma[[c]]), numeric(nrow(X)))
                 L <- exp(sweep(L, 2, apply(L, 2, max), "-"))
@@ -210,6 +221,10 @@ compute_local_type_distance <- function(
         D
 }
 
+#' Multivariate normal log density, one value per row of X
+#'
+#' Through the Cholesky factor, so no covariance inverse or determinant is
+#' formed explicitly.
 #' @keywords internal
 #' @noRd
 .log_dmvn <- function(X, mu, S) {
@@ -220,7 +235,7 @@ compute_local_type_distance <- function(
 
 
 # -----------------------------------------------------------------------------*
-# 2. Meta-types
+# 2. Meta-types ----
 # -----------------------------------------------------------------------------*
 
 #' Merge local types into cross-cutting meta-types
@@ -278,8 +293,8 @@ compute_local_type_distance <- function(
 #'     \item{\code{selection}}{Per candidate: confined mass, share of
 #'       single-region meta-types, regions per meta-type, ARI with region,
 #'       silhouette, whether it passes, and \code{height_gap}, the jump in merge
-#'       height at that cut. \code{NULL} for a single value, and whether it passes.
-#'       \code{NULL} for a single value outside 2 to (number of local types - 1).}
+#'       height at that cut. \code{NULL} for a single value outside 2 to
+#'       (number of local types - 1).}
 #'     \item{\code{sensitivity}}{Per threshold: chosen n_meta_types, confined mass,
 #'       unweighted and mass-weighted ARI, silhouette. Attribute \code{stable}
 #'       is TRUE if every threshold picks the same cut. \code{NULL} if
@@ -348,7 +363,9 @@ get_meta_types <- function(local,
         if (auto && !length(cand))
                 stop(sprintf("No candidate in `n_meta_types` lies in 2..%d (the number of local types minus one).",
                              C - 1L), call. = FALSE)
-        ## Unit mass of each local type: share of the N rows' membership.
+        # Unit mass of each local type: share of the N rows' membership. Confined
+        # mass and the weighted ARI use it, so a type holding 1% of the units
+        # counts 1%, not 1 / (number of types).
         w <- colSums(local$memberships) / nrow(local$memberships)
         sel <- if (!length(cand)) {
                 NULL
@@ -366,6 +383,9 @@ get_meta_types <- function(local,
                                    ari_with_region       = .adjusted_rand_index(cl, reg),
                                    ari_with_region_w     = .weighted_ari(cl, reg, w * nrow(local$memberships)),
                                    silhouette            = mean(cluster::silhouette(cl, d)[, 3]),
+                                   # A cut into M groups lies between merge heights h[C - M] and
+                                   # h[C - M + 1]. A large jump there means the next merge would join types
+                                   # that are much less similar than any joined so far.
                                    height_gap            = hc$height[C-M+1] - hc$height[C-M]
                         )
                 }
@@ -407,7 +427,7 @@ get_meta_types <- function(local,
                         stop("Crossing is undefined with one region; give one value in `n_meta_types`.",
                              call. = FALSE)
                 if (any(sel$passes)) {
-                        ## Finest cut that still crosses regions.
+                        # Finest cut that still crosses regions.
                         M <- max(sel$n_meta_types[sel$passes])
                         if (M == max(cand))
                                 warning(sprintf(paste0(
@@ -432,8 +452,8 @@ get_meta_types <- function(local,
         cl <- stats::cutree(hc, k = M)
         
         
-        ## Meta memberships: sum the local-type columns of each meta-type. Exact,
-        ## because local-type rows already sum to one.
+        # Meta memberships: sum the local-type columns of each meta-type. Exact,
+        # because local-type rows already sum to one.
         U <- local$memberships
         idx <- split(seq_len(ncol(U)), cl)
         Um  <- vapply(idx, function(j) rowSums(U[, j, drop = FALSE]), numeric(nrow(U)))
@@ -498,7 +518,7 @@ print.pulse_meta_types <- function(x, ...) {
 }
 
 # -----------------------------------------------------------------------------*
-# 4. Did it work?
+# 3. Diagnostics ----
 # -----------------------------------------------------------------------------*
 
 #' Cross-tabulate meta-types against regions

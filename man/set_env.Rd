@@ -31,7 +31,7 @@ warning.}
 uses every numeric column except the ID column and columns named
 \code{true_*}.}
 
-\item{scale}{Logical. Standardise each column to mean 0 and SD 1, dropping
+\item{scale}{Logical. Standardize each column to mean 0 and SD 1, dropping
 constant columns. Default \code{FALSE}: the matrix is stored as given, so
 transformed predictors keep their fitted weighting. Set \code{TRUE} for
 raw predictors on different scales.}
@@ -62,7 +62,7 @@ defaults stop if \code{graph} has no environment matrix. There are two
 ways forward:
 \itemize{
   \item Store a matrix with \code{set_env()}. For weights from a
-    generalised dissimilarity model (GDM), use the I-spline-transformed
+    generalized dissimilarity model (GDM), use the I-spline-transformed
     predictors with \code{scale = FALSE}. GDM distance is the Manhattan
     distance between transformed predictors passed through a link
     function, whereas the cuts and the refinement use squared Euclidean
@@ -76,8 +76,9 @@ The \code{env} argument of \code{\link{get_regions}} and
 the space of the validity indices \code{CH_FIT} and \code{R2_FIT}, which
 default to the stored matrix.
 
-\code{\link{compute_null_baseline}} permutes environment rows and recomputes
-the weights as Euclidean distances, so it needs weights that this matrix
+\code{\link{compute_null_baseline}} randomizes the environment matrix
+(Moran eigenvector sign flips) and recomputes the weights as Euclidean
+distances, so it needs weights that this matrix
 reproduces (correlation above 0.999). With \code{verbose = TRUE},
 \code{set_env()} reports this correlation. Weights from another model, such
 as GDM, usually do not pass this check.

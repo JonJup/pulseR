@@ -29,7 +29,7 @@ returned by \code{\link{as_mosaic_input}}.}
 
 \item{graph}{An \code{igraph} adjacency graph, vertices in row order.}
 
-\item{k_order}{Neighbourhood order of the window the features are summed
+\item{k_order}{Neighborhood order of the window the features are summed
 over.}
 
 \item{lags}{Integer graph lags. Default \code{1:3}.}
@@ -38,7 +38,7 @@ over.}
 Default \code{2 * k_order}. Make it wider than the largest patch. Cost
 grows with the window size (about \eqn{2 k^2} units per window on a grid).}
 
-\item{coords, kernel, sigma}{Neighbourhood weighting, as in
+\item{coords, kernel, sigma}{Neighborhood weighting, as in
 \code{\link{compute_all_signatures}}.}
 
 \item{kappa_floor}{Lower bound on the denominator \eqn{1 - e}. Default 0.05.}
@@ -86,7 +86,7 @@ look like fine-grained mixing.
 
 For lag \eqn{d}, unit \eqn{u} contributes the summed similarity to all units
 exactly \eqn{d} steps away, and the number of such units. Both are summed
-over the focal's neighbourhood with the same weights as
+over the focal's neighborhood with the same weights as
 \code{\link{compute_all_signatures}}, giving the observed same-type share
 \eqn{q_d}. The share expected under random arrangement of the window's units
 is \eqn{e = \lVert \bar p \rVert^2}, with \eqn{\bar p} the weighted mean of
@@ -120,7 +120,7 @@ arrangement \eqn{a_d} is small but positive, since it is a modulus. Use
 lags up to about the band width: \code{1:2} for bands 1–2 units wide.
 
 \strong{Zone-scale smoothing.} With \code{smooth_k > 0}, each feature is
-replaced by its weighted mean over the order-\code{smooth_k} neighbourhood
+replaced by its weighted mean over the order-\code{smooth_k} neighborhood
 (same weights as above; \code{NA} values are skipped). Patch interiors and
 patch edges of one zone then share one value, so a mixture component can
 describe the zone instead of splitting it into "interior" and "edge" units.
@@ -131,7 +131,7 @@ label-invariant.
 Several lags describe grain: \eqn{\kappa_d} stays high across lags in coarse
 patches and falls quickly in fine ones.
 
-\strong{Scale.} Use a neighbourhood (\code{k_order}) at least as wide as the
+\strong{Scale.} Use a neighborhood (\code{k_order}) at least as wide as the
 largest lag, and wide enough to contain a few patches. Units deep inside a
 patch otherwise see only that patch.
 }

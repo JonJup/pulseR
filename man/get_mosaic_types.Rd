@@ -80,10 +80,10 @@ limit), \code{temperature} (\code{"auto"}), \code{calibration_B} (50),
 evidence, r_ik ∝ pi_k DM(x_i | alpha_k)^tau. It acts after fitting (alpha
 and pi are the untempered estimates, because tempering inside EM merges
 all types below a critical tau) on memberships, scoring and, as
-tau * logLik, on BIC and ICL. \code{"auto"}: tau = 1 / mean neighbourhoods per edge, which
-undoes the repeated counting of edges by overlapping neighbourhoods.
+tau * logLik, on BIC and ICL. \code{"auto"}: tau = 1 / mean neighborhoods per edge, which
+undoes the repeated counting of edges by overlapping neighborhoods.
 \code{"calibrate"}: select k at the \code{"auto"} value, then choose tau
-for the selected k by minimising the expected calibration error over
+for the selected k by minimizing the expected calibration error over
 \code{calibration_B} maps simulated from the fitted mixture.
 The simulated maps follow the fitted model, so this corrects sharpness
 from parameter estimation only, not model misspecification. A number in

@@ -1,3 +1,16 @@
+# =============================================================================*
+# Level 1 ensemble diagnostics
+#
+# Checks on the tree ensemble itself, before or alongside tuning: where cuts
+# land, whether there are enough trees, whether cut frequency follows the
+# environment, and how much each new tree adds.
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Cut placement (propensity rule) ----
+# -----------------------------------------------------------------------------*
+
 #' Check whether cut placement follows the environment (propensity rule)
 #'
 #' For a sweep of \code{size_influence}, cuts every tree as the ensemble does
@@ -14,7 +27,7 @@
 #' already contains a size term, so the floor and ceiling below do not
 #' apply to it. For an SSD ensemble use \code{\link{check_cut_frequency}}
 #' with a \code{weight_exponent = 0} reference ensemble.
-
+#'
 #' Each cut edge gets its within-tree weight percentile (mid-ranks, 0 to 1).
 #' Two reference rows anchor the scale: \code{"random"} (uniform cuts, the
 #' floor) and \code{size_influence = 0} (environment only, the ceiling).
@@ -26,7 +39,7 @@
 #' numbers), so differences between rows are due to \code{size_influence},
 #' not to sampling noise.
 #'
-#' Only cutting is simulated; pieces are not labelled. Cost is
+#' Only cutting is simulated; pieces are not labeled. Cost is
 #' \code{N_tree} x \code{length(size_influence)} partial sorts of \eqn{N - 1}
 #' keys plus one subtree-size pass per tree: seconds on 10^4 units,
 #' about a minute per 100 trees on 2.7 x 10^5.
@@ -82,6 +95,8 @@ check_cut_placement <- function(trees, regions_per_partition,
                 n_c   <- .subtree_sizes(edge_ids, trees$edge_endpoints, n_v = n_v)
                 sf    <- n_c * (n_v - n_c) / n_v
                 small <- pmin(n_c, n_v - n_c)
+                # Mid-rank percentiles within the tree: a weight's meaning depends on the
+                # other edges of the same tree, not on the whole graph.
                 pct   <- (rank(w) - 0.5) / n_e
                 above <- w > stats::median(w)
                 le    <- log(stats::rexp(n_e))                  # shared draws
@@ -124,7 +139,9 @@ check_cut_placement <- function(trees, regions_per_partition,
                         data.frame(setting = as.character(grid$si[k]),
                                    weight_exponent = grid$ge[k], summ(d))
                 })))
-        # ceiling = size_influence 0 at the SAME gamma; floor = random
+        # Ceiling = size_influence 0 at the same gamma; floor = random cuts.
+        # The ceiling depends on gamma, so each gamma is rescaled against its
+        # own size-free setting.
         flo  <- summary$mean_pct[1L]
         ceil <- summary$mean_pct[match(paste(summary$weight_exponent, "0"),
                                        paste(summary$weight_exponent, summary$setting))]
@@ -161,6 +178,10 @@ print.pulse_cut_placement <- function(x, ...) {
         invisible(x)
 }
 
+
+# -----------------------------------------------------------------------------*
+# 2. Ensemble size (split-half convergence) ----
+# -----------------------------------------------------------------------------*
 
 #' Check whether the ensemble has enough trees (split-half convergence)
 #'
@@ -294,6 +315,10 @@ print.pulse_ensemble_size <- function(x, ...) {
             else "Still rising over the last doubling: add trees and rerun.\n")
         invisible(x)
 }
+
+# -----------------------------------------------------------------------------*
+# 3. Cut frequency against distance ----
+# -----------------------------------------------------------------------------*
 
 #' Check how often edges are cut against their environmental distance
 #'
@@ -463,6 +488,11 @@ plot.pulse_cut_frequency <- function(x, x_scale = c("percentile", "distance"),
                          lwd = c(2.5, 1, if (has_ref) 2, 1))
         invisible(x)
 }
+
+# -----------------------------------------------------------------------------*
+# 4. Tree novelty ----
+# -----------------------------------------------------------------------------*
+
 #' Check how much each new tree adds to the ensemble
 #'
 #' Treats every partition in the ensemble as a set of \emph{boundary edges}:
@@ -496,7 +526,7 @@ plot.pulse_cut_frequency <- function(x, x_scale = c("percentile", "distance"),
 #' Edge counts ignore distance: a boundary moved by one unit counts as
 #' new edges. A slowly saturating curve with a small Jaccard distance means
 #' the trees keep jittering boundaries locally; a large Jaccard distance means
-#' they keep proposing different regionalisations.
+#' they keep proposing different regionalizations.
 #'
 #' Cost: one pass over the edges per tree, plus a sparse
 #' \eqn{M \times M} cross-product. Memory is about 12 bytes per boundary
@@ -559,7 +589,9 @@ check_tree_novelty <- function(ensemble, graph) {
                 sum(Q[k] * (1 - exp(lchoose(M - k, m) - lchoose(M, m)))), numeric(1))
         gain <- diff(c(0, Es))
         
-        # Chao2 and sample coverage at M
+        # Chao2 and sample coverage at M (Chao and Jost 2012, incidence form).
+        # Q1, Q2: edges used by exactly one or two trees. Many edges seen only
+        # once mean the sampler still has much unexplored boundary space.
         Q1 <- Q[1L]; Q2 <- if (M >= 2L) Q[2L] else 0
         S_obs  <- length(used)
         S_chao <- S_obs + (M - 1) / M *

@@ -35,7 +35,7 @@ Geometry is ignored; units are matched by \code{id}.}
 
 \item{label}{Name of the column holding the external type (crisp), or a
 character vector of column names holding external memberships (fuzzy).
-Fuzzy rows are renormalised to sum to one, with a warning if needed.}
+Fuzzy rows are renormalized to sum to one, with a warning if needed.}
 
 \item{units}{Unit identifiers of \code{x} in graph vertex order: either a
 vector, or the \pkg{igraph} object returned by
@@ -80,7 +80,7 @@ For a single object, a list of class \code{"pulse_crosswalk"}:
       \code{pulse_given_ext} (where an external type goes).}
     \item{\code{agreement}}{Data frame with columns \code{index},
       \code{crisp} and \code{fuzzy}. Indices: ARI, AMI, NMI (arithmetic
-      normalisation), VI and its two parts \code{H_ext_given_pulse} (zero
+      normalization), VI and its two parts \code{H_ext_given_pulse} (zero
       when PULSE types nest in external types) and \code{H_pulse_given_ext}
       (zero when external types nest in PULSE types), both in nats,
       \code{purity}, \code{inverse_purity}, Cramer's V, and the
@@ -113,7 +113,7 @@ For a single object, a list of class \code{"pulse_crosswalk"}:
 Cross-tabulates a pulseR typology (any level) against an existing typology
 defined on the same spatial units (an existing ecoregion map, an agency
 classification, a land-system map, or another pulseR run)
-and summarises how the two correspond: overall agreement, which types map
+and summarizes how the two correspond: overall agreement, which types map
 onto which, and where on the map they disagree.
 }
 \details{
@@ -147,7 +147,7 @@ external typology, pass a \code{pulse_meta_types} object.
 \section{External typologies assembled from parts}{
 
 An external typology built from independently defined parts (one system
-per jurisdiction, basin or survey programme, each with its own labels) has
+per jurisdiction, basin or survey program, each with its own labels) has
 a block structure that inflates agreement, because the parts alone already
 predict much of the label. Run one crosswalk per part instead, with
 \code{min_coverage = 0}, and compare the results with

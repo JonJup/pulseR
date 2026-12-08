@@ -45,10 +45,10 @@ all distinct) only trigger a warning. Default \code{NULL}.}
 \item{variables}{Character vector of column names to use for environmental
 dissimilarity. If \code{NULL} (default), all non-geometry, 
 non-\code{id_col} columns are used, except columns whose names start with 
-\code{true_} (planted labels, as in \code{\link{pulse_grid}}), which are 
-dropped with a message If supplied, \code{id_col} is ignored. In chuncked 
-mode. Supplying \code{variables} also restricts the columns read from disc,
-which can substantially reduce memory use on wide parquet files.}
+\code{true_} (planted labels, as in \code{\link{pulse_grid}}), which are
+dropped with a message. If supplied, \code{id_col} is ignored. In chunked
+mode, supplying \code{variables} also restricts the columns read from
+disk, which can substantially reduce memory use on wide parquet files.}
 
 \item{scale}{Logical scalar. Standardize variables (subtract mean, divide by
 SD) before computing distances. Default \code{TRUE}. Set to \code{FALSE}
@@ -58,10 +58,10 @@ when variables are already on a comparable scale.}
 as the vertex attribute \code{prior}.}
 
 \item{bridge_scale}{Length scale \eqn{\lambda} of the bridge penalty, in
-metres (see \emph{Bridge penalty}). \code{NULL} (default) uses the graph
+meters (see \emph{Bridge penalty}). \code{NULL} (default) uses the graph
 attribute \code{bridge_scale_default} set by
 \code{\link{build_network}}. \code{Inf} switches the penalty off.
-This is a fixed modelling choice, not a tuning parameter:
+This is a fixed modeling choice, not a tuning parameter:
 \code{\link{tune_regions}} does not vary it.}
 
 \item{verbose}{Logical. Report edge and vertex counts.}
@@ -98,13 +98,18 @@ stacked in input order.
 \details{
 Both modes acquire the environmental variables (from \code{g$polygons} or
 by reading and stacking \code{files}), coerce them to numeric, optionally
-standardise them, and compute the Euclidean distance for every edge of
+standardize them, and compute the Euclidean distance for every edge of
 \code{g$graph}, in \code{E(g$graph)} order. A graph with loops or multiple
 edges is simplified first, with a warning.
 
+Euclidean distance is used because the spanning-tree cuts and the
+\code{"ssd"} cut rule both work with sums of squares in this space: the
+edge weight and the Ward gain of a cut then measure the same thing.
+
 Variable selection precedence: if \code{variables} is supplied, it takes
 precedence and \code{id_col} is ignored; otherwise all columns except those
-in \code{id_col}, \code{ID}/\code{id} (and common geometry-like columns such as \code{Shape},
+in \code{id_col}, \code{ID}/\code{id} (and common geometry-like columns
+such as \code{Shape},
 \code{Shape_Length}, \code{Shape_Area}, \code{geom}, \code{geometry}) are
 used.
 
@@ -125,7 +130,7 @@ Bridge edges (\code{E(g$graph)$bridge}, added by
 such as an island and the mainland. Their weight is
 \deqn{w_b = w_b^{env} + s\,(1 - e^{-d_b/\lambda}),}
 where \eqn{w^{env}} is the environmental distance, \eqn{d_b} the bridge
-length in metres (\code{bridge_dist}), and \eqn{s} the largest non-bridge
+length in meters (\code{bridge_dist}), and \eqn{s} the largest non-bridge
 weight. The penalty is additive, so a bridge between environmentally
 identical units is still penalized. A bridge across a topology gap
 (\eqn{d \approx 0}) gets almost no penalty; one much longer than
@@ -160,7 +165,8 @@ gw  <- add_edge_weight(g, variables = pcs, scale = TRUE)  # scale = whitening
 
 \section{Node ordering}{
 
-Rows are joined on id against polygon ID. If either is missing the function 
+Rows are joined on the \code{ID}/\code{id} column against the
+\code{polygon_id} vertex attribute. If either is missing, the function
 assumes that the i-th row of the environmental data corresponds
 to the i-th vertex of \code{g$graph}. This contract is \emph{not} verified
 so ensure \code{g$polygons} / the stacked parquet rows are

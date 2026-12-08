@@ -70,7 +70,7 @@ per side. Larger types are kept; in the matrix the rest are merged into one
 
 \item{top_n}{For \code{"composition"}: partners shown per bar. Default 3.}
 
-\item{palette}{For \code{"composition"}: colours of the partner types, named
+\item{palette}{For \code{"composition"}: colors of the partner types, named
 by type label or in type order. Pass \code{\link{local_palette}} or
 \code{\link{mosaic_palette}} output to match your maps. Default: hues
 following the correspondence analysis order, so similar types get similar
@@ -81,7 +81,7 @@ legend text, for audiences without an information theory background.}
 
 \item{label_width}{Longest type label before truncation. Default 28.}
 
-\item{raster, raster_px}{Rasterisation control for \code{"map"}, passed to the
+\item{raster, raster_px}{Rasterization control for \code{"map"}, passed to the
 package map builder.}
 
 \item{...}{Unused.}
@@ -103,7 +103,7 @@ question a crosswalk is usually run for:
     unrelated. Fill is crisp AMI. Accepts a \code{pulse_crosswalk_set} or a
     named list of crosswalks (several external typologies, or one run per
     part of the study area). For \code{"within_region"} results the
-    per-region values are drawn as small grey points.}
+    per-region values are drawn as small gray points.}
   \item{\code{"matrix"}}{Which type goes where? Rows are PULSE types,
     columns external types, both ordered by the first correspondence
     analysis axis so that 1:1 relations form a diagonal and nesting forms
@@ -111,11 +111,11 @@ question a crosswalk is usually run for:
     Type labels carry their relation: \code{=} 1:1, \code{<} nested,
     \code{>} contains, \code{~} mixed.}
   \item{\code{"composition"}}{What does each type become? One 100\% bar per
-    type, split into its \code{top_n} partners and "other", labelled inside
+    type, split into its \code{top_n} partners and "other", labeled inside
     the segments. The lookup view for people who own a typology.}
   \item{\code{"map"}}{Where do the typologies disagree, and is it at
     uncertain boundaries or in confident cores? Units are classed by
-    agreement and PULSE certainty; only disagreement is coloured. With
+    agreement and PULSE certainty; only disagreement is colored. With
     \pkg{patchwork} installed the certainty panel is added on the right.}
   \item{\code{"certainty"}}{Match rate by PULSE certainty, with the overall
     and chance match rates. A rising curve means disagreement concentrates

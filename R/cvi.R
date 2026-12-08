@@ -1,3 +1,17 @@
+# =============================================================================*
+# Level 1 validity indices and Borda aggregation
+#
+# The indices that tune_regions(), compute_validity() and
+# compute_null_baseline() share, so observed and null values are computed
+# the same way. Default Borda voters: CH_FIT (fit in the space the trees were
+# cut in) and STAB (reproducibility across independent trees and cuts).
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Indices for one consensus ----
+# -----------------------------------------------------------------------------*
+
 #' Pseudo-F (Calinski-Harabasz) and R^2 of the hard partition on `env`.
 #' `env` should be the same transformed predictors whose Euclidean distance is
 #' the edge dissimilarity (e.g. the GDM I-spline-transformed predictor matrix),
@@ -23,8 +37,13 @@
         G[as.integer(rownames(rs)), ] <- rs / pmax(n_k[as.integer(rownames(rs))], 1)
         SSW <- sum((X - G[h, , drop = FALSE])^2)
         SST <- sum(scale(X, scale = FALSE)^2)
+        # SSB = SST - SSW holds for a crisp partition. (It does not hold for fuzzy
+        # weights, whose rows of U^m do not sum to 1; a fuzzy CH must compute B
+        # directly.)
         SSB <- SST - SSW
         k_eff <- sum(n_k > 0)
+        # Degrees of freedom use the non-empty regions, so a configuration that
+        # leaves a region empty is not scored as if it had k regions.
         ch <- if (k_eff >= 2L && N > k_eff) (SSB / (k_eff - 1)) / (SSW / (N - k_eff)) else NA_real_
         r2 <- if (SST > 0) SSB / SST else NA_real_
         structure(c(CH_FIT = ch, R2_FIT = r2), k_eff = k_eff)
@@ -52,6 +71,10 @@
 
 #' Proportion of ambiguous co-association (Senbabaoglu et al. 2014), estimated
 #' on random unit pairs. Ensemble-level diagnostic: independent of k.
+#'
+#' Pairs co-assigned in 10-90\% of partitions count as ambiguous (the
+#' published defaults). A sample of pairs avoids the N x N co-association
+#' matrix; 20000 pairs give a standard error below 0.004.
 #' @keywords internal
 #' @noRd
 .pac <- function(memb, n_pairs = 20000L, lower = 0.1, upper = 0.9) {
@@ -114,8 +137,8 @@
         }, numeric(1))
         
         # A split whose half-estimate cannot give k regions has no reproducible
-        # partition for k. We count it as ARI 0. Dropping it would favour larger
-        # k.
+        # partition for k. It counts as ARI 0. Dropping it would favor larger
+        # k, because failures become more common as k grows.
         fail <- is.na(aris)
         aris[fail] <- 0
         structure(
@@ -158,6 +181,10 @@
                    EVI    = res$expected_vi,
                    PAC    = .pac(memb))
 }
+
+# -----------------------------------------------------------------------------*
+# 2. Exported validity scoring ----
+# -----------------------------------------------------------------------------*
 
 #' Validity indices of a fitted regionalization
 #'
@@ -214,6 +241,9 @@ compute_validity <- function(x, graph = NULL, env = NULL, env_id = NULL,
         cbind(data.frame(final_regions = x$k), v)
 }
 
+# -----------------------------------------------------------------------------*
+# 3. Borda aggregation ----
+# -----------------------------------------------------------------------------*
 
 #' Direction of each validity column (for Borda).
 #' @keywords internal
@@ -221,10 +251,14 @@ compute_validity <- function(x, graph = NULL, env = NULL, env_id = NULL,
 .CVI_DIRECTION <- c(CH_FIT = "max", R2_FIT = "max", STAB = "max",
                     SIL_CA = "max", CERT = "max", EVI = "min", PAC = "min")
 
-#' Columns entering the Borda aggregate. Only criteria that are not functions
-#' of the co-association matrix by default (CH_FIT is internal to the data,
-#' external to the ensemble): the co-association indices are functions of the ensemble and
-#' reward degenerate ensembles (gamma -> Inf) on the ensemble-shape axes.
+#' Columns entering the Borda aggregate by default
+#'
+#' Only criteria that are not functions of the co-association matrix. CH_FIT
+#' is computed on the data, outside the ensemble; STAB compares independent
+#' halves of it. SIL_CA, CERT, EVI and PAC are functions of the ensemble
+#' itself and reward degenerate ensembles (gamma -> Inf, every tree cut the
+#' same way) on the ensemble-shape axes, so they are reported but do not
+#' vote.
 #' @keywords internal
 #' @noRd
 .BORDA_COLS <- c("CH_FIT", "STAB")
@@ -234,6 +268,9 @@ compute_validity <- function(x, graph = NULL, env = NULL, env_id = NULL,
 #' Ranks each column of \code{df} (1 = best for its direction) and returns the
 #' row-wise mean rank. NAs share the average of the unused worst ranks;
 #' all-NA columns are dropped. Lower is better.
+#'
+#' Ranks instead of raw values because the voters are on different scales
+#' (CH_FIT is unbounded, STAB is an ARI); a rank lets neither dominate.
 #'
 #' @param df Data frame, one column per voter.
 #' @param directions Character vector, \code{"min"} or \code{"max"} per column;
@@ -311,7 +348,7 @@ compute_validity <- function(x, graph = NULL, env = NULL, env_id = NULL,
 
 #' Mean z-score across voter columns (Borda tie-break)
 #'
-#' Each column is oriented so that higher is better, standardised to mean 0
+#' Each column is oriented so that higher is better, standardized to mean 0
 #' and sd 1 over its finite values, and the row-wise mean is returned.
 #' Columns in \code{log_cols} are log-transformed first: CH_FIT is a variance
 #' ratio, right-skewed, and one large value would otherwise set the sd.

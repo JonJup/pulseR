@@ -20,5 +20,6 @@ Numeric scalar in \eqn{[0,1]}, or \code{NA} for unbounded metrics.
 \description{
 The diagnostic for the failure mode above. Above roughly 0.3 the distance
 matrix is mostly constant and any partition of it is arbitrary; smooth the
-signatures, aggregate to a coarser level, or raise \code{k}.
+signatures, aggregate to a coarser level, or raise \code{k}. The 0.3
+threshold is a rule of thumb from simulations, not a derived bound.
 }

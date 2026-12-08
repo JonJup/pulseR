@@ -29,7 +29,7 @@ plot_local_types(
     \eqn{\sum G_r} runs past about 30 classes.}
   \item{\code{"facet"}}{One panel per region, that region's types only.}
   \item{\code{"confidence"}}{Local-type confidence surface.}
-  \item{\code{"bic"}}{Weighted BIC against G, per region — the model
+  \item{\code{"bic"}}{Weighted BIC against G, per region: the model
     selection audit. A curve still rising at the largest candidate means
     \code{n_local_types} was capped too low for that region.}
   \item{\code{"profiles"}}{Membership-weighted predictor means per local

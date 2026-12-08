@@ -1,7 +1,22 @@
+# =============================================================================*
+# Level 1: contiguous regions (GROVE)
+#
+# Pipeline: perturbed minimum spanning trees -> an ensemble of contiguous
+# partitions, one per tree, cut by an exponential race -> a consensus
+# partition that minimizes expected variation of information (salso) ->
+# composition memberships Pi -> contiguity repair and boundary refinement.
+# tune_regions() searches the configuration space around this pipeline.
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. One-call wrapper ----
+# -----------------------------------------------------------------------------*
+
 #' Delineate fuzzy contiguous regions (Level 1, one-call wrapper)
 #'
 #' Samples spanning trees, cuts them into an ensemble of contiguous
-#' partitions, and summarises the ensemble as \code{final_regions} consensus
+#' partitions, and summarizes the ensemble as \code{final_regions} consensus
 #' regions with composition memberships \eqn{\Pi}. If any of
 #' \code{regions_per_partition}, \code{weight_exponent}, \code{N_tree} or
 #' \code{final_regions} has more than one value, the configuration is chosen
@@ -100,7 +115,7 @@
 #' @return An object of class \code{"pulse_regions"}, a list with
 #'   \describe{
 #'     \item{\code{memberships}}{\eqn{N \times k} matrix \eqn{\Pi}. Rows sum
-#'       to 1; filled from graph neighbours (see compute_consensus() Details);
+#'       to 1; filled from graph neighbors (see compute_consensus() Details);
 #'        all-zero for uncovered units when
 #'       \code{prior_strength = Inf}.}
 #'     \item{\code{entropy}}{Row entropy of \code{memberships}.}
@@ -128,9 +143,6 @@
 #'       ensemble and \eqn{1 / p_0}.}
 #'   }
 #'
-#' @seealso \code{\link{sample_spanning_trees}},
-#'   \code{\link{compute_ensemble}},
-#'   \code{\link{compute_consensus}}, \code{\link{tune_regions}}.
 #' @seealso \code{\link{sample_spanning_trees}},
 #'   \code{\link{compute_ensemble}},
 #'   \code{\link{compute_consensus}}, \code{\link{tune_regions}},
@@ -212,7 +224,7 @@ get_regions <- function(graph,
   }
   
   
-  # --- Exact prior reproduction short-circuit ----------------------------*
+  # --- Exact prior reproduction short-circuit --------------------------------*
   # Triggered by prior_strength = INF
   if (is.infinite(prior_strength)) {
     # Catch error 
@@ -242,8 +254,12 @@ get_regions <- function(graph,
   # sampling if it is missing.
   .require_env(graph, cut_rule = cut_rule, refine_boundary = refine_boundary)
   
-  # --- Exact tuneable parameters  ----------------------------*
+  # --- Exact tuneable parameters ---------------------------------------------*
   
+  # Each tree is cut finer than the consensus (default 3 x final_regions),
+  # so piece boundaries can fall at different places in different trees and
+  # vote on where the region boundaries are. When several final_regions are
+  # tuned, each k is paired with its own 3k, so the ratio stays fixed.
   N_tree_values         <- sort(unique(as.integer(N_tree)))
   final_regions         <- sort(unique(as.integer(final_regions)))
   rpp_tied              <- is.null(regions_per_partition)
@@ -266,7 +282,7 @@ get_regions <- function(graph,
     )
   }
   
-  # --- prior_strength > 0 needs prior labels; fail before any sampling -*
+  # --- prior_strength > 0 needs prior labels; fail before any sampling -------*
   # Labels come from `trees` if supplied, otherwise from `prior_typology`.
   has_prior <- if (is.null(trees)) !is.null(prior_typology) else !all(is.na(trees$prior_labels))
   if (prior_strength > 0 && !has_prior) {
@@ -276,7 +292,7 @@ get_regions <- function(graph,
   
   
   
-  # --- Sample the tree ensemble at the largest requested N_tree 
+  # --- Sample the tree ensemble at the largest requested N_tree --------------*
   if (is.null(trees))
   {
     # Nothing random runs before this, so these trees are identical to
@@ -345,6 +361,8 @@ get_regions <- function(graph,
       n_ensembles_built = tr$n_ensembles_built,
       ensemble          = tr$ensemble))
   } else {
+    # Drawn the same way as in tune_regions(), so an untuned run and the
+    # same configuration inside a tuning run see the same cut race.
     ens_seed <- sample.int(.Machine$integer.max, 1L)
     if (verbose) message("Single configuration; no tuning.")
     
@@ -390,11 +408,9 @@ get_regions <- function(graph,
   }
 }
 
-# -------------------------------------------------------------------------*
-# -------------------------------------------------------------------------*
-# -------------------------------------------------------------------------*
-
-
+# -----------------------------------------------------------------------------*
+# 2. Spanning-tree sampling ----
+# -----------------------------------------------------------------------------*
 
 #' Sample spanning trees from a Spatial Graph
 #'
@@ -436,7 +452,7 @@ get_regions <- function(graph,
 #'   used for it. \code{compute_null_baseline()} uses this to calibrate once
 #'   for all replicates.
 #'
-#' @return An object of class \code{"pulse_trees"} — a list with:
+#' @return An object of class \code{"pulse_trees"}: a list with
 #'   \describe{
 #'    \item{\code{edge_ids}}{Integer matrix (\code{(N - 1) x n}) of parent-edge
 #'       positions; column j holds tree j's edges in \code{igraph::mst()} order.
@@ -464,6 +480,13 @@ get_regions <- function(graph,
 #'   is 0 and would remove all perturbation; the unit then falls back to
 #'   \code{IQR / 1.349}, then the standard deviation, then 1 (all weights
 #'   equal), with a warning.
+#'
+#'   Trees are minimum spanning trees of randomly perturbed weights, not
+#'   uniform spanning trees. \code{igraph::sample_spanning_tree()} ignores
+#'   weights, so its trees would keep dissimilar edges as often as similar
+#'   ones. The perturbed MST stays close to the MST, where every edge joins
+#'   similar neighbors, and the noise level is set by the share of MST edges
+#'   it replaces, which reads the same on any data set.
 #'
 #' @seealso \code{\link{get_regions}} for the full one-call pipeline.
 #'
@@ -494,7 +517,7 @@ sample_spanning_trees <- function(graph, n, seed = NULL, verbose = TRUE,
                                   prior_typology = NULL, target_edge_turnover = .1, 
                                   prior_strength = 0, eta = NULL) {
   
-  # --- Argument validation ---- *--- *
+  # --- Argument validation ---------------------------------------------------*
   stopifnot(
     inherits(graph, "igraph"),
     is.numeric(n), length(n) == 1L, is.finite(n), n >= 1
@@ -531,12 +554,11 @@ sample_spanning_trees <- function(graph, n, seed = NULL, verbose = TRUE,
       comp$no, max(comp$csize), min(comp$csize), comp$no - 1L), call. = FALSE)
   }
   
-  # --- RNG handling: seed locally, restore the caller's state on exit ---- *-
+  # --- RNG handling: seed locally, restore the caller's state on exit --------*
   .local_seed(seed)
   edge_endpoints    <- igraph::ends(graph, igraph::E(graph), names = FALSE)
-  # --- Resolve prior typology (if supplied) ---- *---- *---- *---- *---- *---- *--
+  # --- Resolve prior typology (if supplied) ----------------------------------*
   if (!is.null(prior_typology)){
-    #prior_typology    <- "prior"
     prior_labels      <- .resolve_prior_typology(graph, 
                                                  prior_typology)
     within_prior_edge <- .compute_within_prior_edge(prior_labels, 
@@ -560,7 +582,7 @@ sample_spanning_trees <- function(graph, n, seed = NULL, verbose = TRUE,
   # Prior weighting is applied at the cutting step only
   # (compute_ensemble), never to tree shape.
   
-  # --- Sample the trees ---- *---- *---- *---- *---- *---- *---- *---- *---- *---- *--
+  # --- Sample the trees ------------------------------------------------------*
   if (verbose) message(sprintf("Sampling %d spanning trees ...", n))
   tick <- if (verbose) .make_progress(n, "Spanning trees") else function(i) NULL
   edge_mad <- .noise_scale(edge_w, warn = target_edge_turnover > 0)
@@ -577,6 +599,8 @@ sample_spanning_trees <- function(graph, n, seed = NULL, verbose = TRUE,
   n_v      <- igraph::vcount(graph)
   edge_ids <- matrix(0L, nrow = n_v - 1L, ncol = n)
   for (j in seq_len(n)) {
+    # Gaussian noise in units of the MAD-based weight scale. Negative perturbed
+    # weights are allowed: the MST depends only on the order of the weights.
     wp <- edge_w + eta_emp * edge_mad * rnorm(length(edge_w))
     # Keep the tree's own edge order. Cut indices and RNG draws in
     # compute_ensemble() are positional; sorting changes results.
@@ -602,11 +626,9 @@ sample_spanning_trees <- function(graph, n, seed = NULL, verbose = TRUE,
   )
 }
 
-# -------------------------------------------------------------------------*
-# -------------------------------------------------------------------------*
-# -------------------------------------------------------------------------*
-
-
+# -----------------------------------------------------------------------------*
+# 3. Ensemble of cut partitions ----
+# -----------------------------------------------------------------------------*
 
 #' Compute Ensemble Region Memberships via SKATER Edge Removal
 #'
@@ -616,6 +638,12 @@ sample_spanning_trees <- function(graph, n, seed = NULL, verbose = TRUE,
 #' race on the log propensity
 #' \eqn{\gamma \log w_e + \alpha \log s_e - \lambda u 1[e \text{ within prior}]},
 #' where \eqn{s_e = n_c (N - n_c) / N} is the size balance of the cut.
+#'
+#' The exponential race (Efraimidis and Spirakis 2006) draws edges without
+#' replacement with probabilities proportional to \eqn{\pi_e}. Without the
+#' size term, most cuts would split off a leaf or a short branch: a spanning
+#' tree has far more edges near its tips than edges that split it into two
+#' sizable halves.
 #'
 #' @param trees A \code{"pulse_trees"} object.
 #' @param N_tree Integer scalar. Number of spanning trees to use
@@ -672,7 +700,7 @@ sample_spanning_trees <- function(graph, n, seed = NULL, verbose = TRUE,
 #'   caller's RNG state is restored on exit. \code{NULL} (default) uses the
 #'   current stream, so \code{set.seed()} before the call still works.
 #'
-#' @return An object of class \code{"pulse_ensemble"} — a list with:
+#' @return An object of class \code{"pulse_ensemble"}: a list with
 #'   \describe{
 #'     \item{\code{memberships}}{Integer matrix (\code{N x N_tree}). Each column
 #'       is a region assignment from one spanning tree.}
@@ -754,10 +782,9 @@ compute_ensemble <- function(trees,
                 min_size              = min_size)
 }
 
-# -------------------------------------------------------------------------*
-# -------------------------------------------------------------------------*
-# -------------------------------------------------------------------------*
-
+# -----------------------------------------------------------------------------*
+# 4. Cutting one tree ----
+# -----------------------------------------------------------------------------*
 
 #' Log cutting propensity of the edges of one spanning tree
 #'
@@ -784,7 +811,7 @@ compute_ensemble <- function(trees,
 .cut_log_propensity <- function(w, size_f, weight_exponent = 1,
                                 size_influence = 2, prior_strength = 0,
                                 within_prior = NULL) {
-  # A zero weight (identical neighbours) is treated as the smallest
+  # A zero weight (identical neighbors) is treated as the smallest
   # positive weight in the tree. log(0 + eps) = -36 would dominate
   # sd(lw) and change the meaning of size_influence and prior_strength.
   pos <- w > 0
@@ -870,6 +897,9 @@ compute_ensemble <- function(trees,
   }
   n_to_cut   <- n_reg - 1L
   n_fallback <- 0L
+  # The ssd rule needs the current forest after every cut, so its cuts are
+  # sequential; the propensity rule scores the edges once and draws all
+  # cuts in one race.
   # min_size bounds piece size only under the ssd rule, so only there must
   # regions_per_partition pieces of that size fit. k = 1 checks the format.
   min_size   <- .check_min_size(min_size,
@@ -910,6 +940,8 @@ compute_ensemble <- function(trees,
         n_to_cut, n_e), call. = FALSE)
     }
     n_c    <- .subtree_sizes(edge_ids, ep_all, n_v = n_v)
+    # n_c (N - n_c) / N is half the harmonic mean of the two piece sizes:
+    # about 1 for a leaf, N / 4 for an even split.
     size_f <- n_c * (n_v - n_c) / n_v
     
     pr <- .cut_log_propensity(
@@ -939,6 +971,13 @@ compute_ensemble <- function(trees,
 }
 
 
+#' Size of the child side of every edge of one spanning tree
+#'
+#' Breadth-first search from an arbitrary root, then subtree sizes summed in
+#' reverse BFS order. Returns n_c per tree edge, in the order of
+#' \code{edge_ids}; the other side holds \code{n_v - n_c} units.
+#' @keywords internal
+#' @noRd
 .subtree_sizes <- function(edge_ids, ep_all, n_v) {
   ep  <- ep_all[edge_ids, , drop = FALSE]
   n_e <- nrow(ep)
@@ -982,6 +1021,8 @@ compute_ensemble <- function(trees,
     size[parent[v]] <- size[parent[v]] + size[v]
   }
   
+  # Each non-root vertex owns the edge to its parent; the child side of that
+  # edge is the vertex's subtree.
   n_c <- integer(n_e)
   for (v in seq_len(n_v)) if (v != root) n_c[pedge[v]] <- size[v]
   n_c
@@ -1013,7 +1054,7 @@ compute_ensemble <- function(trees,
   child  <- ifelse(pre[a] > pre[b], a, b)
   parent <- integer(n_v); parent[child] <- ifelse(pre[a] > pre[b], b, a)
   pedge  <- integer(n_v); pedge[child] <- seq_len(n_e)
-  # Depth by pointer jumping: about log2(depth) vectorised steps.
+  # Depth by pointer jumping: about log2(depth) vectorized steps.
   dep <- as.integer(parent > 0L); anc <- parent
   while (any(j <- anc > 0L)) {
     dep[j] <- dep[j] + dep[anc[j]]
@@ -1062,8 +1103,9 @@ compute_ensemble <- function(trees,
 
 # Sequential SSD cuts of one spanning tree.
 #
-# Same race as before, draw for draw: one exponential per remaining edge, in
-# the row order of `ep` with cut rows removed. Only the gains change after a
+# Each cut is one exponential race: one exponential per remaining edge, in
+# the row order of `ep` with cut rows removed, so results are reproducible
+# draw for draw. Only the gains change after a
 # cut, and only inside the component that was split: sizes and sums of the
 # cut vertex's ancestors drop by its subtree, its descendants move to a new
 # component, and every edge of the two pieces is rescored. Other components
@@ -1088,6 +1130,9 @@ compute_ensemble <- function(trees,
   fb    <- FALSE
   for (s in seq_len(n_to_cut)) {
     live <- which(alive)
+    # Scoring is redone after every cut: the gains change inside the piece
+    # that was split, and the spread u that defines the unit of
+    # size_influence and prior_strength changes with them.
     lp   <- .ssd_log_gain(gain[live], weight_exponent, g_tol)
     u    <- stats::sd(lp)                 # unit: sd(gamma log g)
     ok_u <- is.finite(u) && u > 0
@@ -1111,7 +1156,7 @@ compute_ensemble <- function(trees,
     e <- live[which.min(log(stats::rexp(length(live))) - lp)]
     alive[e] <- FALSE
     if (s == n_to_cut) break                  # no gains needed after the last cut
-    # --- split the component of the cut edge ---------------------*
+    # --- Split the component of the cut edge ---------------------------------*
     v  <- child[e]; rt <- comp[v]; pv <- pre[v]
     M  <- ord[pre[rt] + seq_len(size0[rt]) - 1L]
     M  <- M[comp[M] == rt]                    # current component of rt
@@ -1166,12 +1211,21 @@ compute_ensemble <- function(trees,
 }
 
 
+# -----------------------------------------------------------------------------*
+# 5. Consensus regions and memberships ----
+# -----------------------------------------------------------------------------*
+
 #' Consensus Regions from Ensemble Memberships (salso + piece composition)
 #'
 #' Finds a hard consensus partition of the \eqn{N} units into \code{k} regions
-#' by minimising expected variation of information over the ensemble with
+#' by minimizing expected variation of information over the ensemble with
 #' \pkg{salso}, then derives graded memberships \eqn{\Pi} from the regional
 #' composition of each unit's ensemble pieces.
+#'
+#' VI is a metric on partitions, so the consensus is the partition closest
+#' to the ensemble on average (Wade and Ghahramani 2018; Dahl, Johnson and
+#' Mueller 2022). It needs no distance matrix between units and no choice of
+#' a clustering algorithm for that matrix.
 #'
 #' @details
 #' \strong{Memberships \eqn{\Pi}.} For each ensemble partition \eqn{t}, take
@@ -1184,7 +1238,7 @@ compute_ensemble <- function(trees,
 #' which \eqn{i} has at least one piece-mate. Rows sum to 1 by construction,
 #' there is no tuning parameter, and a boundary unit whose pieces fall half
 #' into each of two regions gets 0.5 and 0.5 whatever the region sizes. Units
-#' with \eqn{M_i = 0} are filled from graph neighbours (see compute_consensus()
+#' with \eqn{M_i = 0} are filled from graph neighbors (see compute_consensus()
 #'  Details).
 #'
 #' \strong{Cohesion.} Let \eqn{c_{im}} be the fraction of ensemble partitions
@@ -1194,17 +1248,17 @@ compute_ensemble <- function(trees,
 #' Rows do not sum to one and keep the absolute level of co-association, so
 #' cohesion answers "is there structure here at all?" rather than "which
 #' region?". Because a piece holds about \eqn{N/R} units, cohesion shrinks
-#' roughly as one over the region size; do not row-normalise it into
-#' memberships (the pre-\eqn{\Pi} behaviour, which favoured small regions).
+#' roughly as one over the region size; do not row-normalize it into
+#' memberships, which would favor small regions.
 #'
 #' \strong{Order of operations.} salso (plus merging and, above
 #' \code{large_n_threshold}, cohesion-based refinement), then contiguity repair
 #' guided by \eqn{\Pi} of the unrepaired labels, then \eqn{\Pi} and every
 #' per-unit summary recomputed on the final, repaired labels. Repair uses
 #' \eqn{\Pi} rather than cohesion because regrowth compares scores across
-#' regions, where cohesion favours small regions.
+#' regions, where cohesion favors small regions.
 #'
-#' Everything is done through sparse indicator products and never materialises
+#' Everything is done through sparse indicator products and never materializes
 #' the \eqn{N \times N} similarity matrix.
 #'
 #' @param ensemble An \code{"pulse_ensemble"} object or a bare integer
@@ -1232,7 +1286,7 @@ compute_ensemble <- function(trees,
 #'
 #' @return A \code{"pulse_consensus"} object with
 #'   \describe{
-#'     \item{\code{memberships}}{\eqn{N \times k} matrix \eqn{\Pi}; rows sum to 1; rows of units with \code{pi_support == 0} are filled from graph neighbours (see Details).}
+#'     \item{\code{memberships}}{\eqn{N \times k} matrix \eqn{\Pi}; rows sum to 1; rows of units with \code{pi_support == 0} are filled from graph neighbors (see Details).}
 #'     \item{\code{hard_labels}}{Final labels (after contiguity repair).}
 #'     \item{\code{certainty}}{\eqn{\Pi_{i, \mathrm{hard}_i}}.}
 #'     \item{\code{margin}}{Best minus second-best entry of \eqn{\Pi}.}
@@ -1286,7 +1340,7 @@ compute_consensus <- function(ensemble,
     else "salso on all units"))
   t0 <- proc.time()[["elapsed"]]
   
-  # --- hard consensus partition ----------------------------------------*
+  # --- Hard consensus partition ----------------------------------------------*
   fit  <- .consensus_partition(memb, k, large_n_threshold, sample_size,
                                refine_iter, n_runs, n_cores, verbose)
   res <- .finish_consensus(meta, fit, k, graph = graph,
@@ -1323,11 +1377,11 @@ compute_consensus <- function(ensemble,
   hard <- fit$labels
   step <- as.integer(fit$step)                 # stored fits keep step as raw
   a    <- fit$salso$a
-  # --- stats on the consensus labels (Pi and loss terms included) ------*
+  # --- Stats on the consensus labels (Pi and loss terms included) ------------*
   st  <- .ensemble_stats(memb, hard, k, pi = TRUE, gvi_a = a)
   coh <- .cohesion_from_stats(st, seq_len(N), hard, N)
   
-  # --- contiguity (Pi-guided), then recompute on the repaired labels ----*
+  # --- Contiguity (Pi-guided), then recompute on the repaired labels ---------*
   # Regrowth ranks a freed unit's candidate regions against each other,
   # so it needs a size-neutral score: Pi, not cohesion.
   if (enforce_contiguity) {
@@ -1341,7 +1395,7 @@ compute_consensus <- function(ensemble,
       coh  <- .cohesion_from_stats(st, seq_len(N), hard, N)
     }
   }
-  # --- boundary refinement: contiguity-preserving SSD descent ---------*
+  # --- Boundary refinement: contiguity-preserving SSD descent ----------------*
   # refine_boundary = TRUE. Needs contiguous input, so it runs after
   # contiguity repair; moves never disconnect a region.
   if (refine_boundary) {
@@ -1358,7 +1412,7 @@ compute_consensus <- function(ensemble,
       coh  <- .cohesion_from_stats(st, seq_len(N), hard, N)
     }
   }
-  # --- memberships and per-unit summaries, all from final labels -------*
+  # --- Memberships and per-unit summaries, all from final labels -------------*
   n_na <- sum(st$pi_support == 0L)
   Pi   <- .fill_unsupported_pi(st$Pi, hard, graph)
   sm   <- .membership_summaries(Pi, hard)
@@ -1383,7 +1437,7 @@ compute_consensus <- function(ensemble,
   dg[n_k < 2] <- NA_real_
   diag(B) <- dg
   
-  # --- loss gaps on the final labels, at salso's a ----------------------*
+  # --- Loss gaps on the final labels, at salso's a ---------------------------*
   gap <- 
     if (is.null(st$gvi)) {
       list(gap = rep(NA_real_, N), alt = rep(NA_integer_, N))
@@ -1429,10 +1483,10 @@ compute_consensus <- function(ensemble,
 
 #' Fill Pi rows of units that never shared a piece
 #'
-#' A unit with pi_support == 0 gets the mean Pi row of its graph neighbours
+#' A unit with pi_support == 0 gets the mean Pi row of its graph neighbors
 #' that have one, in synchronous passes outward from supported units, so the
 #' result does not depend on unit order. Units left without a filled
-#' neighbour (no graph, or no supported unit in reach) get a one-hot row on
+#' neighbor (no graph, or no supported unit in reach) get a one-hot row on
 #' their hard label. pi_support stays 0 and flags every filled row.
 #' @keywords internal
 #' @noRd
@@ -1459,7 +1513,7 @@ compute_consensus <- function(ensemble,
   Pi
 }
 
-#' Co-labelling statistics of an ensemble against a reference labelling
+#' Co-labeling statistics of an ensemble against a reference labeling
 #'
 #' With A_t the N x R indicator of ensemble column t and Z the N x k indicator
 #' of the reference labels (zero rows for non-reference units):
@@ -1467,17 +1521,18 @@ compute_consensus <- function(ensemble,
 #'   P = sum_t (A_t' Z)' (A_t' Z) k x k  co-label pair counts
 #'   vi_t = VI(column t, reference) = 2 H(joint) - H(t) - H(ref)
 #'
-#' With `pi = TRUE` it also returns the composition matrix Pi (Section 6):
+#' With `pi = TRUE` it also returns the composition matrix Pi (see
+#' compute_consensus() Details):
 #'   Pi_ik = (1 / M_i) sum_t (T_t\\[p,k\\] - Z_ik) / (s_p - 1),  p = piece of i in t,
 #' summed over the M_i columns in which i has at least one piece-mate
 #' (s_p > 1). T_t = A_t' Z holds region counts per piece and s_p its row sums,
 #' so Pi costs one extra sparse product per block: A_t %*% \\[D_w T_t | w | 1(s>1)\\]
 #' with w_p = 1 / (s_p - 1). Rows sum to 1 by construction; rows with M_i = 0
-#' (singleton piece in every column) are NA. Pi needs every unit labelled,
+#' (singleton piece in every column) are NA. Pi needs every unit labeled,
 #' because piece-mate shares are only defined against a full reference.
 #'
 #' With `gvi_a` (a number in \\[0, 2\\]) it also returns `gvi`, the pieces of
-#' salso's generalised VI at that a (log base 2, as salso):
+#' salso's generalized VI at that a (log base 2, as salso):
 #'   E\\[L\\] = ((2 - a) sum_k f(n_k) + (1/M) sum_t \\[a sum_p f(s_tp)
 #'          - 2 sum_{p,k} f(n_tpk)\\]) / N,      f(x) = x log2 x,
 #' plus Dp\\[i, s\\] = sum_t f(n_t,p(i),s + 1) - f(n_t,p(i),s) and the matching Dm
@@ -1587,7 +1642,7 @@ compute_consensus <- function(ensemble,
   A
 }
 
-#' Per-unit loss gap: the change in salso's generalised-VI loss (summed over
+#' Per-unit loss gap: the change in salso's generalized-VI loss (summed over
 #' units, bits) if unit i alone moved from its region r to region s:
 #'   delta_is = (2 - a) \\[f(n_s + 1) - f(n_s) + f(n_r - 1) - f(n_r)\\]
 #'              - (2 / M) \\[Dp\\[i, s\\] + Dm\\[i, r\\]\\]
@@ -1659,7 +1714,7 @@ compute_consensus <- function(ensemble,
 
 
 # -----------------------------------------------------------------------------*
-# 3. Hard consensus partition
+# 6. Hard consensus partition (salso) ----
 # -----------------------------------------------------------------------------*
 
 #' Signal a configuration-level failure
@@ -1682,6 +1737,10 @@ compute_consensus <- function(ensemble,
 #' @noRd
 .salso_k <- function(memb, k, n_runs = 16L, n_cores = 1L) {
   draws <- t(memb); storage.mode(draws) <- "integer"
+  # VI(a = list(nClusters = k)) asks salso to search the generalized-VI
+  # parameter a until the estimate has k clusters. Plain VI (a = 1) would
+  # return the ensemble's own number of regions, which follows
+  # regions_per_partition rather than the data.
   est <- tryCatch(
     salso::salso(draws,
                  loss   = salso::VI(a = list(nClusters = k)),
@@ -1736,7 +1795,7 @@ compute_consensus <- function(ensemble,
                      n_runs        = as.integer(info$nRuns)))
 }
 
-#' Single-unit moves on salso's generalised-VI loss
+#' Single-unit moves on salso's generalized-VI loss
 #'
 #' Sequential local search: visit each candidate unit, move it to the region
 #' with the most negative exact loss change (the delta of .vi_move_gap()), and
@@ -1808,7 +1867,7 @@ compute_consensus <- function(ensemble,
 }
 
 #' Full-data salso below the threshold; sample + cohesion assignment above it,
-#' then single-unit moves on the same loss salso minimised (VI at salso's a).
+#' then single-unit moves on the same loss salso minimized (VI at salso's a).
 #' Returns the .salso_k() list, with `step` covering all N units and, on the
 #' sampled path, `moves` (converged flag and per-round log).
 #' @keywords internal
@@ -1816,6 +1875,9 @@ compute_consensus <- function(ensemble,
 .consensus_partition <- function(memb, k, large_n_threshold, sample_size,
                                  refine_iter, n_runs, n_cores, verbose) {
   N <- nrow(memb)
+  # salso's cost grows faster than linearly in N. Above the threshold it runs
+  # on a random sample; the other units join the region they are most
+  # cohesive with, and single-unit moves then descend the same loss on all N.
   if (N <= large_n_threshold)
     return(.salso_k(memb, k, n_runs, n_cores))
   
@@ -1884,7 +1946,10 @@ compute_consensus <- function(ensemble,
 }
 
 
-# ----- *
+# -----------------------------------------------------------------------------*
+# 7. Object constructors and print methods ----
+# -----------------------------------------------------------------------------*
+
 #' Construct an "pulse_ensemble" object
 #'
 #' Used both by compute_ensemble() and by the tuner when it slices
@@ -1968,6 +2033,9 @@ print.pulse_trees <- function(x, ...) {
 }
 
 
+# -----------------------------------------------------------------------------*
+# 8. Tuning ----
+# -----------------------------------------------------------------------------*
 
 #' Environment for the validity indices and the null baseline
 #'
@@ -2017,7 +2085,6 @@ print.pulse_trees <- function(x, ...) {
 #' @noRd
 .TUNE_AXES <- c("regions_per_partition", "weight_exponent",
                 "N_tree", "final_regions")
-
 
 
 #' Row of the best score, with an explicit tie-break
@@ -2071,7 +2138,6 @@ print.pulse_trees <- function(x, ...) {
                    "then largest N_tree")
 
 
-
 #' Canonical key for one hyper-parameter configuration
 #'
 #' Numeric axes are formatted at full double precision so that floating-point
@@ -2091,8 +2157,9 @@ print.pulse_trees <- function(x, ...) {
 
 #' Tune SKATER-CON Hyperparameters
 #'
-#' Searches over up to four hyper-parameters -- \code{regions_per_partition},
-#' \code{weight_exponent}, \code{N_tree} and \code{final_regions} -- to find the combination optimising a
+#' Searches over up to four hyper-parameters (\code{regions_per_partition},
+#' \code{weight_exponent}, \code{N_tree} and \code{final_regions}) to find the
+#' combination optimizing a
 #' clustering-validity criterion, operating on a pre-computed
 #' \code{"pulse_trees"} object. Any argument supplied as a length-1 vector is
 #' held fixed; any argument supplied as a vector of length > 1 becomes a search
@@ -2114,7 +2181,7 @@ print.pulse_trees <- function(x, ...) {
 #' build. This buys determinism (results do not depend on the order in which
 #' configurations happen to be visited) and paired comparisons across
 #' \code{N_tree} (all ensemble sizes share the same trees and the same cut
-#' realisations). When \code{N_tree} is scalar there is no penalty.
+#' realizations). When \code{N_tree} is scalar there is no penalty.
 #'
 #' @section Caching:
 #' A single-slot cache holds one ensemble matrix at a time, and evaluation is
@@ -2136,7 +2203,7 @@ print.pulse_trees <- function(x, ...) {
 #' whose scores are mean ranks: with two voters, a configuration ranked
 #' (1, 3) ties with one ranked (3, 1) and one ranked (2, 2). Under Borda,
 #' tied configurations are separated by the mean z-score of the same voters
-#' (\code{tuning_log$score_tb}; each voter standardised over all evaluated
+#' (\code{tuning_log$score_tb}; each voter standardized over all evaluated
 #' configurations, \code{CH_FIT} on the log scale), so the size of a
 #' difference decides, not only its sign. The z-score never overrides a rank
 #' difference. Configurations still tied, and ties under the other metrics,
@@ -2145,8 +2212,6 @@ print.pulse_trees <- function(x, ...) {
 #' then the largest \code{N_tree}. \code{n_tied} counts configurations tied
 #' on the score and \code{tie_broken_by} says what decided
 #' (\code{"none"}, \code{"zsum"} or \code{"rule"}).
-##     and in @return, after the n_tied sentence, add
-#'   \code{tie_broken_by} is \code{"none"}, \code{"zsum"} or \code{"rule"}.
 #'
 #' @section Caveat on the ensemble-size axis:
 #' Most validity indices drift monotonically with \code{N_tree} (Monte Carlo
@@ -2255,7 +2320,8 @@ print.pulse_trees <- function(x, ...) {
 #'   \code{candidates}, \code{active_axes}, \code{n_ensembles_built},
 #'   \code{tuning_metric}, \code{voters}, \code{tuning_strategy}, \code{prior_strength} and
 #'   \code{ensemble} (the winner's \eqn{N \times N_{tree}} label matrix).
-#'   \code{n_tied} counts configurations sharing the best score,
+#'   \code{n_tied} counts configurations sharing the best score;
+#'   \code{tie_broken_by} is \code{"none"}, \code{"zsum"} or \code{"rule"};
 #'   \code{runner_up} is the best other row of \code{tuning_log}, and
 #'   \code{tie_rule} states how ties are broken (see Details).
 #'   When \code{prior_strength = Inf}, the object has the same class and slots,
@@ -2290,7 +2356,7 @@ tune_regions <- function(graph,
                          stability_seed    = seed,
                          verbose           = TRUE) {
   
-  # --- Checks -----------------------------------------------------*
+  # --- Checks ----------------------------------------------------------------*
   stopifnot(inherits(trees, "pulse_trees"))
   stopifnot(is.numeric(prior_strength), length(prior_strength) == 1L,
             prior_strength >= 0)
@@ -2302,7 +2368,7 @@ tune_regions <- function(graph,
   env <- .resolve_env(env, env_id, graph, verbose)
   
   
-  # --- Argument Matching  -----------------------------------------*
+  # --- Argument matching -----------------------------------------------------*
   tuning_strategy <- match.arg(tuning_strategy)
   
   tuning_metric   <- match.arg(tuning_metric)
@@ -2312,7 +2378,7 @@ tune_regions <- function(graph,
     stop("`voters` must be a non-empty subset of: ",
          paste(names(.CVI_DIRECTION), collapse = ", "), call. = FALSE)
   
-  # --- Exact prior reproduction short-circuit --------------------------*
+  # --- Exact prior reproduction short-circuit --------------------------------*
   if (is.infinite(prior_strength)) {
     if (is.null(prior_typology)) {
       stop("`prior_strength = Inf` requires `prior_typology`.", call. = FALSE)
@@ -2343,8 +2409,13 @@ tune_regions <- function(graph,
   
   .require_env(graph, cut_rule = cut_rule, refine_boundary = refine_boundary)
   
-  # --- Normalize candidate sets ----------------------------------------*
-  # weight_exponent stays double; the other four are counts.
+  # --- Normalize candidate sets ----------------------------------------------*
+  # weight_exponent stays double; the other three are counts.
+  # Caveat for tuning weight_exponent: under cut_rule = "ssd", log pi_e =
+  # gamma log g_e, and g_e is the between-piece sum of squares that CH_FIT
+  # rewards. With CH_FIT as a voter, larger gamma wins by construction, which
+  # pushes the ensemble toward one deterministic partition. The default (one
+  # gamma value) is not affected.
   final_regions         <- sort(unique(as.integer(final_regions)))
   N_tree                <- sort(unique(as.integer(N_tree)))
   weight_exponent       <- sort(unique(as.numeric(weight_exponent)))
@@ -2357,7 +2428,7 @@ tune_regions <- function(graph,
     }
   
   
-  # --- Checks -----------------------------------------------------*
+  # --- Checks ----------------------------------------------------------------*
   stopifnot(
     length(regions_per_partition) >= 1L,
     all(regions_per_partition >= 2),
@@ -2397,7 +2468,7 @@ tune_regions <- function(graph,
             max(N_tree), ".")
   }
   
-  # --- RNG handling ----------------------------------------------------*
+  # --- RNG handling ----------------------------------------------------------*
   .local_seed(seed)
   # One seed for every ensemble build (common random numbers for the cut
   # race): configurations differ only by their settings, and rebuilding the
@@ -2420,7 +2491,7 @@ tune_regions <- function(graph,
   # Scored partitions, keyed like tuning_log rows (labels + raw step codes).
   fit_store <- new.env(parent = emptyenv())
   
-  # --- Single-slot ensemble cache --------------------------------------*
+  # --- Single-slot ensemble cache --------------------------------------------*
   # Key is the ensemble pair only. N_tree is served by slicing columns of a
   # matrix built once at max(N_tree): column j comes from tree j, so the
   # first N_tree columns are exactly the ensemble N_tree trees would give.
@@ -2491,7 +2562,7 @@ tune_regions <- function(graph,
     list(score = s, score_tb = tb)
   }
   
-  # --- Score one configuration -> one row of CVI columns ---------------*
+  # --- Score one configuration -> one row of CVI columns ---------------------*
   score_config <- function(cfg) {
     memb_mat <- get_memb(cfg$regions_per_partition, cfg$weight_exponent,
                          cfg$N_tree)
@@ -2519,7 +2590,7 @@ tune_regions <- function(graph,
                      cvis, error = NA_character_, stringsAsFactors = FALSE),
          fit = fit)
   }
-  # --- tuning_log accumulator ------------------------------------------*
+  # --- tuning_log accumulator ------------------------------------------------*
   tuning_log <- NULL
   
   rebuild_score_column <- function() {
@@ -2571,7 +2642,7 @@ tune_regions <- function(graph,
     invisible(NULL)
   }
   
-  # --- Coordinate-descent helpers --------------------------------------*
+  # --- Coordinate-descent helpers --------------------------------------------*
   # Incumbent starts at the median candidate on every axis.
   cur <- lapply(cand, function(v) v[ceiling(length(v) / 2)])
   if (rpp_tied) cur$regions_per_partition <- 3 * cur$final_regions
@@ -2614,7 +2685,7 @@ tune_regions <- function(graph,
     invisible(NULL)
   }
   
-  # --- Run the chosen tuning_strategy -----------------------------------------*
+  # --- Run the chosen tuning_strategy ----------------------------------------*
   if (verbose) {
     message(sprintf("Tuning (%s tuning_strategy, tuning_metric = %s) ...", tuning_strategy, tuning_metric))
     message(sprintf("  Active axes: %s",
@@ -2684,13 +2755,15 @@ tune_regions <- function(graph,
     }
   }
   
-  # --- Deduplicate and pick the best configuration ---------------------*
+  # --- Deduplicate and pick the best configuration ---------------------------*
   tuning_log <- tuning_log[!duplicated(.tune_key(tuning_log)), , drop = FALSE]
   rownames(tuning_log) <- NULL
   sc <- score_rows(tuning_log)
   tuning_log$score    <- sc$score
   tuning_log$score_tb <- sc$score_tb
   
+  # Failed configurations stay in the log with NA scores, so the search
+  # space that was actually covered is visible in the result.
   failed <- !is.na(tuning_log$error)
   if (all(failed))
     stop(sprintf("All %d configurations failed. First error: %s",
@@ -2784,6 +2857,10 @@ tune_regions <- function(graph,
 }
 
 
+# -----------------------------------------------------------------------------*
+# 9. The pulse_regions contract ----
+# -----------------------------------------------------------------------------*
+
 #' Canonical field order for a "pulse_regions" object.
 #'
 #' Single source of truth for the return contract. Every exit path in
@@ -2800,9 +2877,9 @@ tune_regions <- function(graph,
 )
 
 
-#' Row-wise Shannon entropy, normalised by log(k).
+#' Row-wise Shannon entropy, normalized by log(k).
 #'
-#' Rows are renormalised before the calculation, so this is defined for a
+#' Rows are renormalized before the calculation, so this is defined for a
 #' possibilistic matrix as well, but for such a matrix it measures only the row
 #' SHAPE and discards the overall level. Entropy of a cohesion matrix is
 #' therefore not the same quantity as entropy of a membership matrix; the
@@ -2820,6 +2897,10 @@ tune_regions <- function(graph,
   -rowSums(Un * log(pmax(Un, eps))) / log(k)
 }
 
+# Method settings stored next to the tuning axes in every config. They are
+# arguments, not global options, so every fit records how it was made.
+.METHOD_COLS <- c("cut_rule", "refine_boundary", "min_size")
+
 #' Coerce a configuration to the canonical one-row data frame.
 #'
 #' Accepts a named list (untuned branch) or a one-row data frame
@@ -2828,9 +2909,6 @@ tune_regions <- function(graph,
 #'
 #' @keywords internal
 #' @noRd
-## Method settings stored next to the tuning axes in every config.
-.METHOD_COLS <- c("cut_rule", "refine_boundary", "min_size")
-
 .as_config <- function(x) {
   if (is.list(x) && !is.data.frame(x)) x <- as.data.frame(x, stringsAsFactors = FALSE)
   stopifnot(is.data.frame(x), nrow(x) == 1L)
@@ -2901,7 +2979,7 @@ tune_regions <- function(graph,
   
   degenerate <- is.null(fit)
   
-  # --- Pull the primitives ---------------------------------------------*
+  # --- Pull the primitives ---------------------------------------------------*
   if (!degenerate) {
     need <- c("memberships", "hard_labels")
     miss <- setdiff(need, names(fit))
@@ -2928,7 +3006,7 @@ tune_regions <- function(graph,
                   error = function(e) NULL)
     if (is.numeric(v) && length(v) > 0L) as.numeric(v) else NA_real_
   }
-  # --- Derived quantities, computed exactly once ------------------------*
+  # --- Derived quantities, computed exactly once -----------------------------*
   k <- ncol(U)
   
   # Entropy is of the MEMBERSHIPS, always. See .row_entropy() on why the
@@ -2937,7 +3015,7 @@ tune_regions <- function(graph,
   
   config <- .as_config(config)
   
-  # --- Shape assertions -------------------------------------------------*
+  # --- Shape assertions ------------------------------------------------------*
   if (isTRUE(validate)) {
     N <- nrow(U)
     stopifnot(is.matrix(U), is.numeric(U), N >= 1L, k >= 1L)
@@ -3050,10 +3128,14 @@ print.pulse_regions_tuning <- function(x, ...) {
   invisible(x)
 }
 
+# -----------------------------------------------------------------------------*
+# 10. Tree perturbation calibration ----
+# -----------------------------------------------------------------------------*
+
 #' Robust scale of the edge weights, the base unit of the tree perturbation
 #'
 #' MAD, falling back to IQR / 1.349, then sd, then 1 when a scale is 0, so a
-#' graph where most neighbour pairs are identical still gets diverse trees.
+#' graph where most neighbor pairs are identical still gets diverse trees.
 #' @keywords internal
 #' @noRd
 .noise_scale <- function(w, warn = TRUE) {
@@ -3070,7 +3152,22 @@ print.pulse_regions_tuning <- function(x, ...) {
   cand[[use]]
 }
 
+#' Share of the reference tree's edges missing from another tree
+#' @keywords internal
+#' @noRd
 .turnover <- function(t0_ids, t1_ids) 1 - length(intersect(t0_ids, t1_ids)) / length(t0_ids)
+
+#' Noise multiplier eta that reaches a target edge turnover
+#'
+#' Bisection on the mean turnover of \code{n_probe} perturbed MSTs against
+#' the unperturbed MST. Turnover rises monotonically with eta, but over
+#' several orders of magnitude, so the bisection uses the geometric midpoint
+#' between 1e-4 and 1000. The target is a share of edges, so the same value means
+#' the same amount of tree diversity on any graph. If the target is not
+#' reached within \code{max_iter} steps, the closest eta is returned with a
+#' warning.
+#' @keywords internal
+#' @noRd
 .calibrate_eta_empirical <- function(graph,
                                      w,
                                      s,
@@ -3139,10 +3236,15 @@ print.pulse_regions_tuning <- function(x, ...) {
   best_eta
 }
 
+# -----------------------------------------------------------------------------*
+# 11. Boundary refinement ----
+# -----------------------------------------------------------------------------*
+
 # Contiguity-preserving SSD descent on a hard partition. Moves a boundary
 # unit to an adjacent region if total within-region SSD drops and the old
 # region stays connected and keeps at least min_size units. Same objective
-# as the "ssd" cut rule.
+# as the "ssd" cut rule, so refinement polishes the consensus in the space
+# the trees were cut in.
 .refine_regions <- function(z, graph, X, max_pass = 20L, min_size = 1L) {
   z   <- match(z, sort(unique(z))); k <- max(z)
   min_size <- .check_min_size(min_size, k, length(z))
@@ -3159,12 +3261,17 @@ print.pulse_regions_tuning <- function(x, ...) {
     for (i in bnd) {
       a <- z[i]; cand <- unique(z[nb[[i]]]); cand <- cand[cand != a]
       if (!length(cand) || n_r[a] <= min_size) next
+      # Exact Ward update: removing x_i from region a lowers its SSD by
+      # n_a / (n_a - 1) ||x_i - mean_a||^2; adding it to b raises b's SSD by
+      # n_b / (n_b + 1) ||x_i - mean_b||^2.
       out  <- n_r[a] / (n_r[a] - 1) * sum((X[i, ] - S[a, ] / n_r[a])^2)
       gain <- vapply(cand, function(b)
         out - n_r[b] / (n_r[b] + 1) * sum((X[i, ] - S[b, ] / n_r[b])^2), numeric(1))
       if (max(gain) <= 0) next
       b    <- cand[which.max(gain)]
       same <- nb[[i]][z[nb[[i]]] == a]
+      # The connectivity test is the expensive step, so it runs only for a
+      # move that would lower the SSD.
       if (!connected(i, same, z)) next
       z[i] <- b
       S[a, ] <- S[a, ] - X[i, ]; S[b, ] <- S[b, ] + X[i, ]
@@ -3178,12 +3285,12 @@ print.pulse_regions_tuning <- function(x, ...) {
 }
 
 # Returns check(i, same, z): does region z[i] stay connected when unit i
-# leaves it? `same` are i's neighbours in that region. Exact.
+# leaves it? `same` are i's neighbors in that region. Exact.
 #
 # Breadth-first search inside the region, started from all of `same` at once,
 # one label per start. Labels merge when their searches meet. The answer is
 # TRUE as soon as one label is left, FALSE as soon as a label runs out of
-# units to visit while others remain. A unit whose neighbours are linked
+# units to visit while others remain. A unit whose neighbors are linked
 # around it (most moves in planar adjacency) is settled after two or three
 # steps; at a true cut vertex the search stops when the smaller piece is
 # exhausted. The whole region is searched only if i closes a long loop.
@@ -3237,6 +3344,10 @@ print.pulse_regions_tuning <- function(x, ...) {
   }
 }
 
+# -----------------------------------------------------------------------------*
+# 12. Small internal helpers ----
+# -----------------------------------------------------------------------------*
+
 #' Internal: parent-edge positions of tree j
 #'
 #' Column j of \code{trees$edge_ids}, in the order \code{igraph::mst()}
@@ -3267,11 +3378,12 @@ print.pulse_regions_tuning <- function(x, ...) {
 
 #' Chance co-association per ensemble column
 #'
-#' For each column of the ensemble membership matrix, the probability that two units drawn uniformly at random
-#' share an tree region. Averaged over columns this is the floor
-#' against which co-association to a medoid should be read; its reciprocal is
-#' the effective number of intermediate regions (inverse Simpson), which is
-#' the same n_eff diagnostic the size-biased cut fix was tuned against.
+#' For each column of the ensemble membership matrix, the probability that
+#' two units drawn uniformly at random share a piece. Averaged over columns
+#' this is the floor against which co-association and cohesion should be
+#' read; its reciprocal is the effective number of pieces per partition
+#' (inverse Simpson). An n_eff far below \code{regions_per_partition} means
+#' that a few large pieces dominate each partition.
 #'
 #' Returned per column so that an ensemble sliced to n_st' < n_st can take
 #' the mean over its own columns without an O(N M) rescan.
@@ -3288,8 +3400,10 @@ print.pulse_regions_tuning <- function(x, ...) {
   }, numeric(1))
 }
 
-#' Coerce ensemble input to a meta list (fixes the bare-matrix bug of the
-#' old compute_consensus, which read ensemble$memberships from a matrix).
+#' Coerce ensemble input to a meta list
+#'
+#' Accepts a "pulse_ensemble" object or a bare label matrix, so that
+#' compute_consensus() also works on ensembles built by other software.
 #' @keywords internal
 #' @noRd
 .ensemble_meta <- function(ensemble) {

@@ -19,12 +19,12 @@ compute_signature_distance(
     A proper metric, ceiling \eqn{\sqrt{\log 2}}. The default, and what the
     method was published against.}
   \item{\code{"hellinger"}}{\eqn{\|\sqrt p - \sqrt q\|_2/\sqrt 2}. A proper
-    metric with ceiling 1, behaving almost identically to \code{"js"} —
-    its real advantage is that it is Euclidean distance on
+    metric with ceiling 1, behaving almost identically to \code{"js"}.
+    Its advantage is that it is Euclidean distance on
     \code{\link{embed_hellinger}(signatures)}, so k-means, CLARA, PCA and every
     other Euclidean tool applies without an \eqn{N \times N} matrix.}
   \item{\code{"tv"}}{Total variation, \eqn{\tfrac12\|p-q\|_1}.}
-  \item{\code{"bray"}}{Bray-Curtis. On row-normalised signatures this
+  \item{\code{"bray"}}{Bray-Curtis. On row-normalized signatures this
     equals total variation; offered because ecologists expect it.}
   \item{\code{"euclidean"}}{Plain \eqn{L_2}. Not a divergence; useful only
     as a null comparison.}
@@ -32,7 +32,7 @@ compute_signature_distance(
 
 \item{signatures_ref}{Optional reference matrix. When supplied, returns the
 \eqn{N \times R} matrix of distances to those references instead of a full
-\code{dist} — this is what makes out-of-sample assignment cheap.}
+\code{dist}. This is what makes out-of-sample assignment cheap.}
 }
 \value{
 A \code{dist}, or a numeric matrix when \code{signatures_ref} is given.

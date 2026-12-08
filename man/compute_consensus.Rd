@@ -63,7 +63,7 @@ refinement may leave. Default 5.}
 \value{
 A \code{"pulse_consensus"} object with
   \describe{
-    \item{\code{memberships}}{\eqn{N \times k} matrix \eqn{\Pi}; rows sum to 1; rows of units with \code{pi_support == 0} are filled from graph neighbours (see Details).}
+    \item{\code{memberships}}{\eqn{N \times k} matrix \eqn{\Pi}; rows sum to 1; rows of units with \code{pi_support == 0} are filled from graph neighbors (see Details).}
     \item{\code{hard_labels}}{Final labels (after contiguity repair).}
     \item{\code{certainty}}{\eqn{\Pi_{i, \mathrm{hard}_i}}.}
     \item{\code{margin}}{Best minus second-best entry of \eqn{\Pi}.}
@@ -85,11 +85,17 @@ A \code{"pulse_consensus"} object with
 }
 \description{
 Finds a hard consensus partition of the \eqn{N} units into \code{k} regions
-by minimising expected variation of information over the ensemble with
+by minimizing expected variation of information over the ensemble with
 \pkg{salso}, then derives graded memberships \eqn{\Pi} from the regional
 composition of each unit's ensemble pieces.
 }
 \details{
+VI is a metric on partitions, so the consensus is the partition closest
+to the ensemble on average (Wade and Ghahramani 2018; Dahl, Johnson and
+Mueller 2022). It needs no distance matrix between units and no choice of
+a clustering algorithm for that matrix.
+
+
 \strong{Memberships \eqn{\Pi}.} For each ensemble partition \eqn{t}, take
 the share of unit \eqn{i}'s piece-mates (the other units in its piece) that
 belong to each consensus region, then average over partitions:
@@ -100,7 +106,7 @@ where \eqn{M_i} (returned as \code{pi_support}) counts the partitions in
 which \eqn{i} has at least one piece-mate. Rows sum to 1 by construction,
 there is no tuning parameter, and a boundary unit whose pieces fall half
 into each of two regions gets 0.5 and 0.5 whatever the region sizes. Units
-with \eqn{M_i = 0} are filled from graph neighbours (see compute_consensus()
+with \eqn{M_i = 0} are filled from graph neighbors (see compute_consensus()
  Details).
 
 \strong{Cohesion.} Let \eqn{c_{im}} be the fraction of ensemble partitions
@@ -110,16 +116,16 @@ to region \eqn{j} is
 Rows do not sum to one and keep the absolute level of co-association, so
 cohesion answers "is there structure here at all?" rather than "which
 region?". Because a piece holds about \eqn{N/R} units, cohesion shrinks
-roughly as one over the region size; do not row-normalise it into
-memberships (the pre-\eqn{\Pi} behaviour, which favoured small regions).
+roughly as one over the region size; do not row-normalize it into
+memberships, which would favor small regions.
 
 \strong{Order of operations.} salso (plus merging and, above
 \code{large_n_threshold}, cohesion-based refinement), then contiguity repair
 guided by \eqn{\Pi} of the unrepaired labels, then \eqn{\Pi} and every
 per-unit summary recomputed on the final, repaired labels. Repair uses
 \eqn{\Pi} rather than cohesion because regrowth compares scores across
-regions, where cohesion favours small regions.
+regions, where cohesion favors small regions.
 
-Everything is done through sparse indicator products and never materialises
+Everything is done through sparse indicator products and never materializes
 the \eqn{N \times N} similarity matrix.
 }

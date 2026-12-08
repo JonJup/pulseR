@@ -101,10 +101,10 @@ An object of class \code{"pulse_null"}: \code{null} (one row per
 }
 \description{
 Randomizes \code{env} by random sign flips of its Moran eigenvector
-coefficients (spectral randomisation; Wagner and Dray 2015). This keeps
+coefficients (spectral randomization; Wagner and Dray 2015). This keeps
 column means, variances, covariances and each column's Moran's I, and
 removes the arrangement. Every edge weight is then recomputed as the
-Euclidean distance between the randomised rows of its two end units, and
+Euclidean distance between the randomized rows of its two end units, and
 the Level 1 pipeline (spanning trees, ensemble, consensus, validity
 criteria) is rerun at one ensemble configuration and every requested
 \code{final_regions}. Each replicate shows what the criteria report for data 
@@ -163,7 +163,7 @@ Edge weights are recomputed as Euclidean distance on \code{env}
   at random. A significant result therefore means non-random spatial
   structure: discrete regions, but also a smooth gradient. A gradient that
   runs in one direction across the study area is fitted better by
-  contiguous regions than its randomised versions are, so \code{CH_FIT}
+  contiguous regions than its randomized versions are, so \code{CH_FIT}
   can reject the null for a gradient without discrete regions. In
   simulations it did so for every such landscape, while it stayed at or
   below the nominal rate on landscapes without spatial structure.

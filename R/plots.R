@@ -1,16 +1,17 @@
 # =============================================================================*
-# pulseR — visualisation for the two-level typology
+# Plots for every level of the typology, and for crosswalks
 #
-#   Level 1  pulse_regions      N units x k regions
-#   Level 2  pulse_local_types  N units x sum(G_r) local types, nested in regions
+#   Level 1   pulse_regions       N units x k regions
+#   Level 2   pulse_local_types   N units x sum(G_r) local types, nested in regions
+#   Level 2b  pulse_meta_types    N units x M cross-region meta-types
+#   Level 3   pulse_mosaic_types  clustered on the complete-case rows only
 #
-# Design contract
-# ---------------*
+# Design contract:
 # 1. ONE palette per fit. pulse_palette() is exported and both levels consume
 #    it, so a region map and a local-type map from the same fit are readable
-#    side by side. Local-type colours are shades of their parent region's hue.
-# 2. Colours are ORDERED BY SIMILARITY, not by label index. Region 3 and
-#    region 17 get neighbouring hues if the ensemble keeps confusing them.
+#    side by side. Local-type colors are shades of their parent region's hue.
+# 2. Colors are ORDERED BY SIMILARITY, not by label index. Region 3 and
+#    region 17 get neighboring hues if the ensemble keeps confusing them.
 #    Arbitrary hues across 20+ regions are unreadable.
 # 3. Uncertainty is baked into the fill, not applied as ggplot `alpha`. Alpha
 #    composites against whatever is underneath and breaks the moment a second
@@ -19,12 +20,12 @@
 # 4. Geometry lives outside the fit objects (they only ever saw a graph), so it
 #    is attached once with attach_geometry() and validated for row alignment.
 #
-# Depends: ggplot2, sf, grDevices, stats. Optional: terra (rasterisation).
+# Depends: ggplot2, sf, grDevices, stats. Optional: terra (rasterization).
 # =============================================================================*
 
 
 # -----------------------------------------------------------------------------*
-# Geometry
+# 1. Geometry ----
 # -----------------------------------------------------------------------------*
 
 #' Attach polygon geometry to a fitted typology
@@ -68,14 +69,14 @@ attach_geometry <- function(x, geom, simplify = NULL) {
 
 
 # -----------------------------------------------------------------------------*
-# Palettes
+# 2. Palettes ----
 # -----------------------------------------------------------------------------*
 
-#' Similarity-ordered colours for the regions of a fit
+#' Similarity-ordered colors for the regions of a fit
 #'
 #' Regions are embedded in one or two dimensions from a between-region
 #' dissimilarity and the embedding is mapped into HCL space, so perceptually
-#' close colours mean similar regions. Compute this once and pass it
+#' close colors mean similar regions. Compute this once and pass it
 #' to every plotting call for the fit; the default palette in each function is
 #' this same call, so figures agree unless you deliberately override.
 #'
@@ -83,7 +84,7 @@ attach_geometry <- function(x, geom, simplify = NULL) {
 #' @param x A \code{"pulse_regions"} object.
 #' @param method \code{"auto"} (default), \code{"ramp1d"}, \code{"hue2d"} or
 #'   \code{"qualitative"}. \code{"auto"} uses \code{"qualitative"} for
-#'   \eqn{k \le 8} — at that size distinguishability beats similarity ordering —
+#'   \eqn{k \le 8} (at that size distinguishability beats similarity ordering)
 #'   and \code{"hue2d"} above it.
 #' @param dissimilarity Optional k x k matrix. Defaults to
 #'   \eqn{1 - \mathrm{region\_coassoc}} from the fit (how often the ensemble
@@ -95,7 +96,7 @@ attach_geometry <- function(x, geom, simplify = NULL) {
 #' @param chroma,luminance Numeric. HCL chroma at maximum distinctness and
 #'   luminance of the palette. Defaults 65 and 65 print and project acceptably.
 #' @param hue_range Numeric length 2, degrees, for \code{"ramp1d"}.
-#' @return Character vector of \code{k} hex colours, named by region index.
+#' @return Character vector of \code{k} hex colors, named by region index.
 #' @export
 pulse_palette <- function(x,
                           method        = c("auto", "ramp1d", "hue2d", "qualitative"),
@@ -115,6 +116,8 @@ pulse_palette <- function(x,
 #' @noRd
 .region_dissimilarity <- function(x, dissimilarity, env, k) {
         if (!is.null(dissimilarity)) return(as.matrix(dissimilarity))
+        # Co-association first: two regions the ensemble often merges should
+        # look alike, whatever their environmental centroids say.
         B <- x$fit$region_coassoc
         if (!is.null(B) && all(dim(B) == c(k, k))) {
                 D <- 1 - B
@@ -130,7 +133,7 @@ pulse_palette <- function(x,
         NULL
 }
 
-#' Nested colours for local types
+#' Nested colors for local types
 #'
 #' Every local type keeps its parent region's hue and varies in luminance, so a
 #' local-type map still reads as the region map at a glance. Without this the
@@ -138,10 +141,10 @@ pulse_palette <- function(x,
 #' 
 #' @rdname Palettes
 #' @param x A \code{"pulse_local_types"} object.
-#' @param region_colours Character vector of region colours, normally from
+#' @param region_colours Character vector of region colors, normally from
 #'   \code{\link{pulse_palette}} on the parent \code{"pulse_regions"} object.
 #' @param l_range Numeric length 2. Luminance span within a region.
-#' @return Character vector of hex colours, one per column of \code{x$memberships}.
+#' @return Character vector of hex colors, one per column of \code{x$memberships}.
 #' @export
 local_palette <- function(x, region_colours, l_range = c(80, 38)) {
         stopifnot(inherits(x, "pulse_local_types"))
@@ -161,18 +164,18 @@ local_palette <- function(x, region_colours, l_range = c(80, 38)) {
         stats::setNames(out, key$name)
 }
 
-#' Fade a colour toward neutral in proportion to confidence
+#' Fade a color toward neutral in proportion to confidence
 #'
 #' Hue carries the class, chroma carries the confidence. A unit the ensemble
-#' never settled on comes out near-grey, which is the honest rendering for a
+#' never settled on comes out near-gray, which is the honest rendering for a
 #' probabilistic typology and makes transition zones visible without a second
 #' panel.
 #'
-#' @param cols Character vector of hex colours.
+#' @param cols Character vector of hex colors.
 #' @param w Numeric confidence in \code{[0, 1]}, same length.
 #' @param floor Numeric. Chroma retained at \code{w = 0}, as a fraction.
 #' @param to_l Numeric. Luminance the fully-uncertain end moves toward.
-#' @return Character vector of hex colours.
+#' @return Character vector of hex colors.
 #' @export
 fade_by_confidence <- function(cols, w, floor = 0.12, to_l = 88) {
         w <- pmin(pmax(as.numeric(w), 0), 1)
@@ -180,6 +183,8 @@ fade_by_confidence <- function(cols, w, floor = 0.12, to_l = 88) {
         luv <- grDevices::convertColor(t(grDevices::col2rgb(cols)) / 255, "sRGB", "Luv")
         h   <- (atan2(luv[, 3], luv[, 2]) * 180 / pi) %% 360
         cc  <- sqrt(luv[, 2]^2 + luv[, 3]^2)
+        # Chroma shrinks and luminance rises together, so an uncertain unit is
+        # pale as well as gray and does not read as a dark class of its own.
         f   <- floor + (1 - floor) * w
         grDevices::hcl(h = h, c = cc * f, l = luv[, 1] + (to_l - luv[, 1]) * (1 - w))
 }
@@ -194,7 +199,7 @@ fade_by_confidence <- function(cols, w, floor = 0.12, to_l = 88) {
 
 
 # -----------------------------------------------------------------------------*
-# Shared map builder
+# 3. Shared map builder ----
 # -----------------------------------------------------------------------------*
 
 #' @keywords internal
@@ -243,10 +248,10 @@ fade_by_confidence <- function(cols, w, floor = 0.12, to_l = 88) {
 
 
 # -----------------------------------------------------------------------------*
-# Level 1: regions
+# 4. Level 1: regions ----
 # -----------------------------------------------------------------------------*
 
-#' Plot a fitted regionalisation
+#' Plot a fitted regionalization
 #'
 #' @param x A \code{"pulse_regions"} object.
 #' @param what One of:
@@ -254,16 +259,16 @@ fade_by_confidence <- function(cols, w, floor = 0.12, to_l = 88) {
 #'     \item{\code{"map"}}{Hard regions, faded by confidence. The headline figure.}
 #'     \item{\code{"crisp"}}{Hard regions at full saturation, no fading.}
 #'     \item{\code{"confidence"}}{The \code{confidence} quantity as a continuous surface.}
-#'     \item{\code{"entropy"}}{Normalised membership entropy.}
+#'     \item{\code{"entropy"}}{Normalized membership entropy.}
 #'     \item{\code{"transition"}}{Units whose best and second-best regions are
-#'       within \code{margin} — the fuzzy boundaries themselves.}
+#'       within \code{margin}: the fuzzy boundaries themselves.}
 #'     \item{\code{"membership"}}{One faceted panel per region (see \code{which}).}
 #'     \item{\code{"coassociation"}}{k x k between-region co-association heatmap.}
 #'     \item{\code{"ordination"}}{Regions in co-association space.}
 #'     \item{\code{"tuning"}}{Score against each searched axis.}
 #'   }
 #' @param geom An \code{sf} object, if not already attached.
-#' @param palette Region colours; defaults to \code{\link{pulse_palette}(x)}.
+#' @param palette Region colors; defaults to \code{\link{pulse_palette}(x)}.
 #' @param confidence Which quantity drives the fade and the confidence surface.
 #'   \code{"certainty"} (default): own-region composition membership
 #'   \eqn{\Pi_{i,\mathrm{hard}_i}}. \code{"margin"}: best minus second-best
@@ -273,7 +278,7 @@ fade_by_confidence <- function(cols, w, floor = 0.12, to_l = 88) {
 #'   \code{"membership"} is accepted as an alias for \code{"certainty"}.
 #' @param which Integer vector of regions, for \code{what = "membership"}.
 #' @param margin Numeric, for \code{what = "transition"}. Default 0.1.
-#' @param raster,raster_px Rasterisation control, passed to the map builder.
+#' @param raster,raster_px Rasterization control, passed to the map builder.
 #' @param ... Unused.
 #' @return A \code{ggplot} object.
 #' @export
@@ -474,8 +479,8 @@ plot_regions <- function(x,
 #' @keywords internal
 #' @noRd
 .region_key <- function(palette) {
-        ## A discrete legend on top of scale_fill_identity: draw invisible points
-        ## carrying the factor, so the identity fill stays cheap.
+        # A discrete legend on top of scale_fill_identity: draw invisible points
+        # carrying the factor, so the identity fill stays cheap.
         df <- .legend_df(names(palette), palette)
         list(ggplot2::geom_point(data = df,
                                  ggplot2::aes(x = -Inf, y = -Inf, colour = .data$label),
@@ -490,13 +495,15 @@ plot_regions <- function(x,
 #' @keywords internal
 #' @noRd
 .seriate <- function(D) {
+        # Order by the first classical MDS axis: similar classes end up next to
+        # each other in heatmaps and legends.
         s <- stats::cmdscale(stats::as.dist(D), k = 1)[, 1]
         order(s)
 }
 
 
 # -----------------------------------------------------------------------------*
-# Level 2: local types
+# 5. Level 2: local types ----
 # -----------------------------------------------------------------------------*
 
 #' Plot fitted local types
@@ -510,7 +517,7 @@ plot_regions <- function(x,
 #'       \eqn{\sum G_r} runs past about 30 classes.}
 #'     \item{\code{"facet"}}{One panel per region, that region's types only.}
 #'     \item{\code{"confidence"}}{Local-type confidence surface.}
-#'     \item{\code{"bic"}}{Weighted BIC against G, per region — the model
+#'     \item{\code{"bic"}}{Weighted BIC against G, per region: the model
 #'       selection audit. A curve still rising at the largest candidate means
 #'       \code{n_local_types} was capped too low for that region.}
 #'     \item{\code{"profiles"}}{Membership-weighted predictor means per local
@@ -630,8 +637,8 @@ plot_local_types <- function(x,
                         if (inherits(env, "sf")) env <- sf::st_drop_geometry(env)
                         X <- as.matrix(env[, x$variables, drop = FALSE])
                         U <- x$memberships
-                        ## Membership-weighted centroid: the fuzzy analogue of a group
-                        ## mean, so partially-assigned units contribute partially.
+                        # Membership-weighted centroid: the fuzzy analog of a group
+                        # mean, so partially-assigned units contribute partially.
                         cent <- (t(U) %*% X) / pmax(colSums(U), .Machine$double.eps)
                         cent <- scale(cent)
                         df <- expand.grid(type = rownames(cent) %||% x$key$name,
@@ -667,13 +674,13 @@ plot_local_types <- function(x,
 #' @noRd
 .local_confidence <- function(x, regions, confidence) {
         if (confidence == "joint") {
-                ## certainty_raw is w_ir * z_irg of the assigned local type. Level 1
-                ## membership is already in it, so it is not multiplied again.
+                # certainty_raw is w_ir * z_irg of the assigned local type. Level 1
+                # membership is already in it, so it is not multiplied again.
                 return(.first_non_null(x$certainty_raw, x$certainty))
         }
-        ## "own": z_irg of the assigned type, conditional on its region, i.e.
-        ## Zw[i, g] / w_ir. Since z rows sum to 1 within a region, w_ir is the
-        ## sum of Zw over that region's columns. No refit or extra slot needed.
+        # "own": z_irg of the assigned type, conditional on its region, i.e.
+        # Zw[i, g] / w_ir. Since z rows sum to 1 within a region, w_ir is the
+        # sum of Zw over that region's columns. No refit or extra slot needed.
         Zw <- x$weighted
         if (is.null(Zw) || is.null(x$key)) return(x$certainty)
         reg  <- x$key$region
@@ -690,18 +697,12 @@ plot_local_types <- function(x,
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
 
+# -----------------------------------------------------------------------------*
+# 6. Levels 2b and 3: shared palette machinery ----
+# -----------------------------------------------------------------------------*
 
-# =============================================================================*
-# pulseR — visualisation, levels 2b and 3
-#
-#   Level 2b  pulse_meta_types   N units x M cross-region meta-types
-#   Level 3   pulse_mosaic_types       clustered on the COMPLETE-CASE rows only
-#
-# Follows the contract in the level-1/2 plotting file: one similarity-ordered
-# palette per fit, confidence baked into the hex fill rather than applied as
-# alpha, geometry attached once with attach_geometry().
-#
-# Two things differ from the earlier levels and drive the design here:
+# Levels 2b and 3 follow the design contract at the top of this file. Two
+# things differ from the earlier levels and drive the design here:
 #
 #   * Meta-types deliberately have no parent region, so they CANNOT inherit
 #     region hues. Giving them their own palette family is the point, not an
@@ -710,18 +711,13 @@ plot_local_types <- function(x,
 #   * A mosaic fit covers only the polygons with a complete signature. Isolated
 #     units have no mosaic type at all and must render as absent, not as a
 #     silent extra class. .scatter_valid() handles that everywhere.
-# =============================================================================*
-# 
-# -----------------------------------------------------------------------------*
-# 1. Shared palette machinery
-# -----------------------------------------------------------------------------*
 
 #' Similarity-ordered HCL palette from a dissimilarity matrix
 #'
 #' Factored out of \code{pulse_palette()} so every level uses one
 #' implementation. Angle in the ordination becomes hue and radius becomes
-#' chroma, so classes at the centre of the configuration are intermediate and
-#' come out muted while extreme classes get saturated colours.
+#' chroma, so classes at the center of the configuration are intermediate and
+#' come out muted while extreme classes get saturated colors.
 #'
 #' @param D A \eqn{k \times k} dissimilarity, or \code{NULL} for a qualitative
 #'   ramp.
@@ -730,8 +726,8 @@ plot_local_types <- function(x,
 #'   \code{"qualitative"}.
 #' @param chroma,luminance,hue_range HCL controls.
 #' @param hue_offset Degrees added to every hue. Use it to give a level its own
-#'   colour family so readers do not confuse two maps of the same coverage.
-#' @return Character vector of \code{k} hex colours.
+#'   color family so readers do not confuse two maps of the same coverage.
+#' @return Character vector of \code{k} hex colors.
 #' @keywords internal
 #' @noRd
 .similarity_palette <- function(D, k,
@@ -777,7 +773,7 @@ plot_local_types <- function(x,
 #' @rdname Palettes
 #' @param x A \code{"pulse_meta_types"} object.
 #' @param method,chroma,luminance,hue_offset Passed to the palette builder.
-#' @return Named character vector of \code{n_meta_types} hex colours.
+#' @return Named character vector of \code{n_meta_types} hex colors.
 #' @export
 meta_palette <- function(x, method = "auto", chroma = 65, luminance = 65,
                          hue_offset = 40) {
@@ -802,7 +798,7 @@ meta_palette <- function(x, method = "auto", chroma = 65, luminance = 65,
         (out + t(out)) / 2
 }
 
-#' Colours for mosaic types
+#' Colors for mosaic types
 #'
 #' Ordered by the distance between the medoid signatures, in the same metric the
 #' fit used.
@@ -810,7 +806,7 @@ meta_palette <- function(x, method = "auto", chroma = 65, luminance = 65,
 #' @rdname Palettes
 #' @param x A \code{"pulse_mosaic_types"} object.
 #' @param method,chroma,luminance,hue_offset Passed to the palette builder.
-#' @return Named character vector of \code{n_mosaic_types} hex colours.
+#' @return Named character vector of \code{n_mosaic_types} hex colors.
 #' @export
 mosaic_palette <- function(x, method = "auto", chroma = 60, luminance = 60,
                            hue_offset = 200) {
@@ -824,7 +820,7 @@ mosaic_palette <- function(x, method = "auto", chroma = 60, luminance = 60,
 
 
 # -----------------------------------------------------------------------------*
-# 2. Helpers these levels need
+# 7. Helpers for levels 2b and 3 ----
 # -----------------------------------------------------------------------------*
 
 #' Unit count of a fitted object
@@ -858,7 +854,7 @@ mosaic_palette <- function(x, method = "auto", chroma = 60, luminance = 60,
 #' A row of \eqn{k} memberships summing to one has maximum \eqn{1/k} when the
 #' unit is maximally undecided, not 0. Fading on the raw maximum therefore makes
 #' every map look uniformly uncertain as \eqn{k} grows. This maps the useful
-#' range onto the full colour range.
+#' range onto the full color range.
 #' @keywords internal
 #' @noRd
 .rescale_certainty <- function(own, k) {
@@ -876,7 +872,7 @@ mosaic_palette <- function(x, method = "auto", chroma = 60, luminance = 60,
 
 
 # -----------------------------------------------------------------------------*
-# 3. Meta-types
+# 8. Level 2b: meta-types ----
 # -----------------------------------------------------------------------------*
 
 #' Plot merged meta-types
@@ -886,9 +882,9 @@ mosaic_palette <- function(x, method = "auto", chroma = 60, luminance = 60,
 #'   \describe{
 #'     \item{\code{"map"}}{Meta-types in space, faded by confidence.}
 #'     \item{\code{"composition"}}{The diagnostic figure. One bar per meta-type,
-#'       segments coloured by the parent region of each local type it absorbed.
-#'       Multi-coloured bars mean types recur across regions and the merge has
-#'       decoupled class from location; single-coloured bars mean it has not,
+#'       segments colored by the parent region of each local type it absorbed.
+#'       Multi-colored bars mean types recur across regions and the merge has
+#'       decoupled class from location; single-colored bars mean it has not,
 #'       and the mosaic level will keep reproducing the region map.}
 #'     \item{\code{"overlap"}}{Local-type distance matrix ordered by the merge
 #'       tree, with a region annotation strip.}
@@ -901,15 +897,15 @@ mosaic_palette <- function(x, method = "auto", chroma = 60, luminance = 60,
 #'     \item{\code{"sizes"}}{Effective size of each meta-type.}
 #'   }
 #' @param geom An \code{sf} object, if not attached.
-#' @param palette Meta-type colours; defaults to \code{\link{meta_palette}(x)}.
-#' @param region_colours Region colours for the annotation in
+#' @param palette Meta-type colors; defaults to \code{\link{meta_palette}(x)}.
+#' @param region_colours Region colors for the annotation in
 #'   \code{"composition"} and \code{"overlap"}, normally
 #'   \code{\link{pulse_palette}} on the level-1 fit.
 #' @param env,variables Predictor matrix and column names for
 #'   \code{what = "profiles"}.
 #' @param rescale_confidence Map the row maximum from \eqn{[1/M, 1]} onto
 #'   \eqn{[0, 1]} before fading. Default \code{TRUE}.
-#' @param raster,raster_px Rasterisation control.
+#' @param raster,raster_px Rasterization control.
 #' @param ... Unused.
 #' @return A \code{ggplot} object.
 #' @export
@@ -1066,7 +1062,7 @@ plot_meta_types <- function(x,
 
 
 # -----------------------------------------------------------------------------*
-# 4. Mosaic types
+# 9. Level 3: mosaic types ----
 # -----------------------------------------------------------------------------*
 
 #' Plot fitted mosaic types
@@ -1080,7 +1076,7 @@ plot_meta_types <- function(x,
 #'     \item{\code{"signatures"}}{The fingerprint figure: mean class-by-class
 #'       co-occurrence per mosaic type, lower triangle, never-occurring
 #'       combinations in white. Needs \code{signatures}.}
-#'     \item{\code{"ordination"}}{Signatures in two dimensions, coloured by
+#'     \item{\code{"ordination"}}{Signatures in two dimensions, colored by
 #'       mosaic type. Needs \code{signatures}.}
 #'     \item{\code{"validity"}}{Every validity index against \code{k}, with the
 #'       selection marked.}
@@ -1093,15 +1089,15 @@ plot_meta_types <- function(x,
 #' @param signatures The signature matrix the fit was built on, row-aligned to
 #'   \code{x$valid}.
 #' @param geom An \code{sf} object, if not attached.
-#' @param palette Mosaic colours; defaults to \code{\link{mosaic_palette}(x)}.
+#' @param palette Mosaic colors; defaults to \code{\link{mosaic_palette}(x)}.
 #' @param class_labels Optional shorter names for the classes appearing in the
 #'   signature column names, for \code{what = "signatures"}.
-#' @param na_colour Fill for polygons with no signature. Default light grey.
+#' @param na_colour Fill for polygons with no signature. Default light gray.
 #' @param rescale_confidence Map the row maximum from \eqn{[1/k, 1]} onto
 #'   \eqn{[0, 1]} before fading. Default \code{TRUE}.
 #' @param n_sample Signatures sampled for \code{"ordination"} and
 #'   \code{"saturation"}. Default 3000.
-#' @param raster,raster_px Rasterisation control.
+#' @param raster,raster_px Rasterization control.
 #' @param ... Unused.
 #' @return A \code{ggplot} object.
 #' @export
@@ -1169,15 +1165,14 @@ plot_mosaic_types <- function(x,
                         })
                         df <- do.call(rbind, rows)
                         ia <- match(df$a, cls); ib <- match(df$b, cls)
-                        ## Keep the lower triangle plus the diagonal. The signature already
-                        ## holds each unordered pair once, so no mirroring is needed; the
-                        ## old version built both halves and then discarded one.
+                        # Keep the lower triangle plus the diagonal. The signature already
+                        # holds each unordered pair once, so no mirroring is needed.
                         swap <- ib < ia
                         df$a[swap] <- pr$b[swap]; df$b[swap] <- pr$a[swap]
                         df$a <- factor(df$a, levels = cls)
                         df$b <- factor(df$b, levels = rev(cls))
-                        ## Zero means "never co-occurs"; on a sequential scale that is the
-                        ## dark end, which reads as a strong signal. White it out.
+                        # Zero means "never co-occurs"; on a sequential scale that is the
+                        # dark end, which reads as a strong signal. White it out.
                         df$value[df$value <= 0] <- NA_real_
                         ggplot2::ggplot(df, ggplot2::aes(.data$a, .data$b, fill = .data$value)) +
                                 ggplot2::geom_tile(colour = "white", linewidth = 0.2) +
@@ -1196,7 +1191,7 @@ plot_mosaic_types <- function(x,
                 
                 ordination = {
                         i <- if (nrow(S) > n_sample) sort(sample.int(nrow(S), n_sample)) else seq_len(nrow(S))
-                        ## Uses the metric the fit used.
+                        # Uses the metric the fit used.
                         d   <- compute_signature_distance(S[i, , drop = FALSE], x$distance)
                         mds <- stats::cmdscale(d, k = 2)
                         df  <- data.frame(MDS1 = mds[, 1], MDS2 = mds[, 2],
@@ -1273,10 +1268,10 @@ plot_mosaic_types <- function(x,
 
 
 # -----------------------------------------------------------------------------*
-# 5. Discrete legend on an identity fill
+# 10. Discrete legend on an identity fill ----
 # -----------------------------------------------------------------------------*
 
-#' Generalisation of .region_key() to any level
+#' Generalization of .region_key() to any level
 #' @keywords internal
 #' @noRd
 .class_key <- function(palette, name = "class") {
@@ -1293,13 +1288,12 @@ plot_mosaic_types <- function(x,
 
 
 # -----------------------------------------------------------------------------*
-# 6. The whole hierarchy
+# 11. The whole hierarchy ----
 # -----------------------------------------------------------------------------*
 
 #' Every level of the typology side by side
 #'
-#' Supersedes \code{plot_region_local()}. Pass whichever levels you have; panels are
-#' laid out in order. Region and local-type panels share one palette so the
+#' Pass whichever levels you have; panels are laid out in order. Region and local-type panels share one palette so the
 #' nesting is visible. Meta-type and mosaic panels deliberately do not, because
 #' they are not nested in the regions and a shared palette would imply they were.
 #'
@@ -1343,7 +1337,7 @@ plot_all_levels <- function(regions = NULL, local = NULL, meta = NULL, mosaic = 
 }
 
 # -----------------------------------------------------------------------------*
-# Figures for typology crosswalks
+# 12. Crosswalk figures: exported function ----
 # -----------------------------------------------------------------------------*
 
 .CW_REL_TAG <- c("1:1" = "=", nested = "<", contains = ">", mixed = "~")
@@ -1374,7 +1368,7 @@ plot_all_levels <- function(regions = NULL, local = NULL, meta = NULL, mosaic = 
 #'     unrelated. Fill is crisp AMI. Accepts a \code{pulse_crosswalk_set} or a
 #'     named list of crosswalks (several external typologies, or one run per
 #'     part of the study area). For \code{"within_region"} results the
-#'     per-region values are drawn as small grey points.}
+#'     per-region values are drawn as small gray points.}
 #'   \item{\code{"matrix"}}{Which type goes where? Rows are PULSE types,
 #'     columns external types, both ordered by the first correspondence
 #'     analysis axis so that 1:1 relations form a diagonal and nesting forms
@@ -1382,11 +1376,11 @@ plot_all_levels <- function(regions = NULL, local = NULL, meta = NULL, mosaic = 
 #'     Type labels carry their relation: \code{=} 1:1, \code{<} nested,
 #'     \code{>} contains, \code{~} mixed.}
 #'   \item{\code{"composition"}}{What does each type become? One 100\% bar per
-#'     type, split into its \code{top_n} partners and "other", labelled inside
+#'     type, split into its \code{top_n} partners and "other", labeled inside
 #'     the segments. The lookup view for people who own a typology.}
 #'   \item{\code{"map"}}{Where do the typologies disagree, and is it at
 #'     uncertain boundaries or in confident cores? Units are classed by
-#'     agreement and PULSE certainty; only disagreement is coloured. With
+#'     agreement and PULSE certainty; only disagreement is colored. With
 #'     \pkg{patchwork} installed the certainty panel is added on the right.}
 #'   \item{\code{"certainty"}}{Match rate by PULSE certainty, with the overall
 #'     and chance match rates. A rising curve means disagreement concentrates
@@ -1423,7 +1417,7 @@ plot_all_levels <- function(regions = NULL, local = NULL, meta = NULL, mosaic = 
 #'   per side. Larger types are kept; in the matrix the rest are merged into one
 #'   "other" row or column. Default 40.
 #' @param top_n For \code{"composition"}: partners shown per bar. Default 3.
-#' @param palette For \code{"composition"}: colours of the partner types, named
+#' @param palette For \code{"composition"}: colors of the partner types, named
 #'   by type label or in type order. Pass \code{\link{local_palette}} or
 #'   \code{\link{mosaic_palette}} output to match your maps. Default: hues
 #'   following the correspondence analysis order, so similar types get similar
@@ -1431,7 +1425,7 @@ plot_all_levels <- function(regions = NULL, local = NULL, meta = NULL, mosaic = 
 #' @param wording \code{"technical"} (default) or \code{"plain"} axis and
 #'   legend text, for audiences without an information theory background.
 #' @param label_width Longest type label before truncation. Default 28.
-#' @param raster,raster_px Rasterisation control for \code{"map"}, passed to the
+#' @param raster,raster_px Rasterization control for \code{"map"}, passed to the
 #'   package map builder.
 #' @param ... Unused.
 #' @return A \code{ggplot} object; for \code{what = "map"} with
@@ -1480,10 +1474,14 @@ plot_crosswalk <- function(x,
 
 
 # -----------------------------------------------------------------------------*
-# Shared helpers
+# 13. Crosswalk figures: shared helpers ----
 # -----------------------------------------------------------------------------*
 
 #' Row and column order from the first correspondence analysis axis
+#'
+#' Ordering both typologies by their CA scores puts corresponding types
+#' near the diagonal, so a crosswalk matrix shows its block structure
+#' instead of a scatter of cells.
 #' @keywords internal
 #' @noRd
 .cw_ca_order <- function(J) {
@@ -1545,7 +1543,7 @@ plot_crosswalk <- function(x,
 
 
 # -----------------------------------------------------------------------------*
-# Matrix
+# 14. Crosswalk figures: matrix ----
 # -----------------------------------------------------------------------------*
 
 #' @keywords internal
@@ -1621,7 +1619,7 @@ plot_crosswalk <- function(x,
 
 
 # -----------------------------------------------------------------------------*
-# Composition bars
+# 15. Crosswalk figures: composition bars ----
 # -----------------------------------------------------------------------------*
 
 #' @keywords internal
@@ -1658,8 +1656,8 @@ plot_crosswalk <- function(x,
 #' @noRd
 .cw_partner_cols <- function(palette, labels) {
         if (is.null(palette)) {
-                ## Qualitative branch adds 30 to chroma: chroma 25 gives c = 55,
-                ## lighter and softer than the map palettes, so text stays legible.
+                # Qualitative branch adds 30 to chroma: chroma 25 gives c = 55,
+                # lighter and softer than the map palettes, so text stays legible.
                 cols <- .similarity_palette(NULL, length(labels), "qualitative",
                                             chroma = 25, luminance = 68)
                 return(stats::setNames(unname(cols), labels))
@@ -1684,8 +1682,8 @@ plot_crosswalk <- function(x,
         d <- .cw_composition_data(cw, basis, side, top_n, max_types)
         partner_lab <- if (side == "pulse") colnames(cw$overlap$crisp)
         else rownames(cw$overlap$crisp)
-        ## pulse_palette() names colours "1".."k", not "R1".."Rk": fall back to
-        ## position whenever the names do not match but the length does.
+        # pulse_palette() names colors "1".."k", not "R1".."Rk": fall back to
+        # position whenever the names do not match but the length does.
         if (!is.null(palette) && !all(partner_lab %in% names(palette)) &&
             length(palette) == length(partner_lab))
                 palette <- stats::setNames(palette, partner_lab)
@@ -1739,7 +1737,7 @@ plot_crosswalk <- function(x,
 
 
 # -----------------------------------------------------------------------------*
-# Map and certainty panel
+# 16. Crosswalk figures: map and certainty panel ----
 # -----------------------------------------------------------------------------*
 
 #' @keywords internal
@@ -1859,7 +1857,7 @@ plot_crosswalk <- function(x,
 
 
 # -----------------------------------------------------------------------------*
-# Relationship plane
+# 17. Crosswalk figures: relationship plane ----
 # -----------------------------------------------------------------------------*
 
 #' Points for the relationship plane
@@ -1950,4 +1948,3 @@ plot_crosswalk <- function(x,
                 .cw_theme() +
                 ggplot2::theme(panel.grid.major = ggplot2::element_line(colour = "grey94"))
 }
-

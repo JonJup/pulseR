@@ -64,7 +64,7 @@ for all replicates.}
 \item{...}{Further arguments passed to or from other methods (unused).}
 }
 \value{
-An object of class \code{"pulse_trees"} — a list with:
+An object of class \code{"pulse_trees"}: a list with
   \describe{
    \item{\code{edge_ids}}{Integer matrix (\code{(N - 1) x n}) of parent-edge
       positions; column j holds tree j's edges in \code{igraph::mst()} order.
@@ -101,6 +101,13 @@ The perturbation unit is the median absolute deviation (MAD) of
   is 0 and would remove all perturbation; the unit then falls back to
   \code{IQR / 1.349}, then the standard deviation, then 1 (all weights
   equal), with a warning.
+
+  Trees are minimum spanning trees of randomly perturbed weights, not
+  uniform spanning trees. \code{igraph::sample_spanning_tree()} ignores
+  weights, so its trees would keep dissimilar edges as often as similar
+  ones. The perturbed MST stays close to the MST, where every edge joins
+  similar neighbors, and the noise level is set by the share of MST edges
+  it replaces, which reads the same on any data set.
 }
 \examples{
 g <- build_network(pulse_grid, verbose = FALSE)

@@ -1,3 +1,17 @@
+# =============================================================================*
+# Edge weights: environmental dissimilarity between adjacent units
+#
+# The weight of an edge is the dissimilarity GROVE cuts on at Level 1. The
+# matrix the weights were computed from is stored on the graph, so that the
+# ssd cut rule, boundary refinement and the validity indices all work in the
+# same space as the weights.
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Exported function ----
+# -----------------------------------------------------------------------------*
+
 #' Add Environmental Dissimilarity Weights to Graph Edges
 #'
 #' Calculates edge weights as Euclidean distances between adjacent
@@ -31,20 +45,20 @@
 #' @param variables Character vector of column names to use for environmental
 #'   dissimilarity. If \code{NULL} (default), all non-geometry, 
 #'   non-\code{id_col} columns are used, except columns whose names start with 
-#'   \code{true_} (planted labels, as in \code{\link{pulse_grid}}), which are 
-#'   dropped with a message If supplied, \code{id_col} is ignored. In chuncked 
-#'   mode. Supplying \code{variables} also restricts the columns read from disc,
-#'   which can substantially reduce memory use on wide parquet files.
+#'   \code{true_} (planted labels, as in \code{\link{pulse_grid}}), which are
+#'   dropped with a message. If supplied, \code{id_col} is ignored. In chunked
+#'   mode, supplying \code{variables} also restricts the columns read from
+#'   disk, which can substantially reduce memory use on wide parquet files.
 #' @param scale Logical scalar. Standardize variables (subtract mean, divide by
 #'   SD) before computing distances. Default \code{TRUE}. Set to \code{FALSE}
 #'   when variables are already on a comparable scale.
 #' @param prior Optional vector, one prior-typology label per vertex, stored
 #'   as the vertex attribute \code{prior}.
 #' @param bridge_scale Length scale \eqn{\lambda} of the bridge penalty, in
-#'   metres (see \emph{Bridge penalty}). \code{NULL} (default) uses the graph
+#'   meters (see \emph{Bridge penalty}). \code{NULL} (default) uses the graph
 #'   attribute \code{bridge_scale_default} set by
 #'   \code{\link{build_network}}. \code{Inf} switches the penalty off.
-#'   This is a fixed modelling choice, not a tuning parameter:
+#'   This is a fixed modeling choice, not a tuning parameter:
 #'   \code{\link{tune_regions}} does not vary it.
 #' @param verbose Logical. Report edge and vertex counts.
 #'
@@ -74,7 +88,7 @@
 #' such as an island and the mainland. Their weight is
 #' \deqn{w_b = w_b^{env} + s\,(1 - e^{-d_b/\lambda}),}
 #' where \eqn{w^{env}} is the environmental distance, \eqn{d_b} the bridge
-#' length in metres (\code{bridge_dist}), and \eqn{s} the largest non-bridge
+#' length in meters (\code{bridge_dist}), and \eqn{s} the largest non-bridge
 #' weight. The penalty is additive, so a bridge between environmentally
 #' identical units is still penalized. A bridge across a topology gap
 #' (\eqn{d \approx 0}) gets almost no penalty; one much longer than
@@ -105,7 +119,8 @@
 #' }
 #'
 #' @section Node ordering:
-#' Rows are joined on id against polygon ID. If either is missing the function 
+#' Rows are joined on the \code{ID}/\code{id} column against the
+#' \code{polygon_id} vertex attribute. If either is missing, the function
 #' assumes that the i-th row of the environmental data corresponds
 #' to the i-th vertex of \code{g$graph}. This contract is \emph{not} verified
 #' so ensure \code{g$polygons} / the stacked parquet rows are
@@ -114,13 +129,18 @@
 #' @details
 #' Both modes acquire the environmental variables (from \code{g$polygons} or
 #' by reading and stacking \code{files}), coerce them to numeric, optionally
-#' standardise them, and compute the Euclidean distance for every edge of
+#' standardize them, and compute the Euclidean distance for every edge of
 #' \code{g$graph}, in \code{E(g$graph)} order. A graph with loops or multiple
 #' edges is simplified first, with a warning.
 #'
+#' Euclidean distance is used because the spanning-tree cuts and the
+#' \code{"ssd"} cut rule both work with sums of squares in this space: the
+#' edge weight and the Ward gain of a cut then measure the same thing.
+#'
 #' Variable selection precedence: if \code{variables} is supplied, it takes
 #' precedence and \code{id_col} is ignored; otherwise all columns except those
-#' in \code{id_col}, \code{ID}/\code{id} (and common geometry-like columns such as \code{Shape},
+#' in \code{id_col}, \code{ID}/\code{id} (and common geometry-like columns
+#' such as \code{Shape},
 #' \code{Shape_Length}, \code{Shape_Area}, \code{geom}, \code{geometry}) are
 #' used.
 #'
@@ -173,7 +193,7 @@ add_edge_weight <- function(g,
         
         
         
-        # ---- Input validation -----------------------------------------------------
+        # --- Input validation ------------------------------------------------*
         if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose)) {
                 stop("`verbose` must be a single non-NA logical value.")
         }
@@ -224,6 +244,8 @@ add_edge_weight <- function(g,
         }
         
         graph <- g$graph
+        # Spanning trees and contiguity are defined on undirected adjacency;
+        # a directed graph (e.g. flow direction) has a different meaning.
         if (igraph::is_directed(graph))
                 stop("`g$graph` must be undirected.", call. = FALSE)
         if (!igraph::is_simple(graph)) {
@@ -235,7 +257,7 @@ add_edge_weight <- function(g,
         vertex_names <- igraph::vertex_attr(graph, "name")
         if (is.null(vertex_names)) vertex_names <- as.character(seq_len(n_vertices))
         
-        # ---- Acquire environmental variables --------------------------------------
+        # --- Acquire environmental variables ---------------------------------*
         # A unit identifier column (`ID` or `id`, the columns build_network() reads
         # for `polygon_id`) never enters the distance unless named in `variables`.
         id_auto <- if (chunked) c("ID", "id") else .id_col(g$polygons)
@@ -250,7 +272,8 @@ add_edge_weight <- function(g,
                 .env_from_polygons(g$polygons, variables = variables, id_col = id_drop)
         }
         # Planted labels (`true_*`, as in pulse_grid) are numeric and would
-        # otherwise enter the distance under the default selection.
+        # otherwise enter the distance under the default selection. The `ids`
+        # attribute is saved and restored because `[` drops it.
         if (is.null(variables)) {
                 ids      <- attr(env_data, "ids")
                 env_data <- env_data[, .drop_truth_cols(names(env_data)), drop = FALSE]
@@ -261,7 +284,7 @@ add_edge_weight <- function(g,
                                     igraph::vertex_attr(graph, "polygon_id"),
                                     n_vertices, verbose)
         
-        # ---- Coerce to numeric, validate, optionally scale ------------------------
+        # --- Coerce to numeric, validate, optionally scale -------------------*
         env_matrix <- .coerce_numeric_matrix(env_data)
         
         # Columns that are entirely NA after coercion were non-numeric to begin with
@@ -290,19 +313,22 @@ add_edge_weight <- function(g,
         }
         
         # Partial missingness propagates to NA edge weights, which stop
-        # sample_spanning_trees() -- warn so the user imputes/removes first.
+        # sample_spanning_trees(); warn so the user imputes or removes them first.
         if (anyNA(env_matrix)) {
                 warning("Environmental data contain missing values; affected edges will ",
                         "receive NA weights. Impute or remove NAs before clustering.")
         }
         
         # Other integer, all-distinct columns only warn: an integer-valued
-        # predictor (e.g. elevation in metres) can look the same.
+        # predictor (e.g. elevation in meters) can look the same.
         .warn_id_like(env_matrix, "`id_col` or `variables`")
         
+        # Standardizing gives every column the same weight in the distance.
+        # This is equal weighting per column, not per process: see the
+        # "Correlated predictors" section of the documentation.
         if (isTRUE(scale)) env_matrix <- base::scale(env_matrix)
         
-        # ---- Weights on the input graph's own edges -------------------------------
+        # --- Weights on the input graph's own edges --------------------------*
         # Computed in E(graph) order, so every vertex, edge and graph attribute of
         # the input (polygon_id, bridge flags, eid) is kept.
         isolated <- igraph::degree(graph) == 0L
@@ -323,6 +349,8 @@ add_edge_weight <- function(g,
         igraph::E(out.graph)$weight_env  <- w_env
         igraph::E(out.graph)$bridge      <- br$bridge
         igraph::E(out.graph)$bridge_dist <- br$dist
+        # sample_spanning_trees() maps tree edges back to parent edges through
+        # `eid`, so it must be the edge position after any simplification.
         igraph::E(out.graph)$eid         <- seq_len(igraph::ecount(out.graph))
         
         # The matrix behind the weights, in vertex order. Validity indices and
@@ -361,9 +389,9 @@ add_edge_weight <- function(g,
 }
 
 
-#
-# Internal helpers
-#
+# -----------------------------------------------------------------------------*
+# 2. Internal helpers ----
+# -----------------------------------------------------------------------------*
 
 #' Bridge flag, length and scale for the edges of a graph
 #'
@@ -393,6 +421,8 @@ add_edge_weight <- function(g,
         out$bridge[idx] <- TRUE
         out$dist[idx]   <- if (is.null(d)) NA_real_ else d[idx]
         
+        # The default length scale is set once by build_network() from the
+        # data, so the penalty is a fixed modeling choice and not a tuning axis.
         if (is.null(bridge_scale)) {
                 bridge_scale <- igraph::graph_attr(graph, "bridge_scale_default")
                 if (is.null(bridge_scale) || !is.finite(bridge_scale) || bridge_scale <= 0)
@@ -407,7 +437,7 @@ add_edge_weight <- function(g,
 
 #' Coerce a data frame of environmental variables to a numeric matrix
 #'
-#' Column-wise coercion that is shape-stable for single-row inputs and routes
+#' Column-wise coercion that keeps its shape for single-row inputs and routes
 #' factors through their labels (not their integer codes, as
 #' \code{data.matrix()} would). Non-numeric columns become all-\code{NA},
 #' which the caller detects and reports.
@@ -513,6 +543,8 @@ add_edge_weight <- function(g,
                                 )
                         chunks[[i]] <- .select_env_cols(d, NULL, c(id_col, geom_like))
                 }
+                # IDs are read even when `variables` excludes them, so rows can
+                # be joined to graph vertices instead of trusting file order.
                 ids[[i]] <- if (!is.na(idc)) as.character(d[[idc]])
         }
         out <- do.call(rbind, chunks)
@@ -524,6 +556,10 @@ add_edge_weight <- function(g,
 
 }
 #' Order environmental rows to graph vertices by ID; count check as fallback
+#'
+#' Joining on IDs protects against the most common silent error: a data
+#' frame sorted, filtered or joined after the network was built. Without IDs
+#' on both sides only the row count can be checked.
 #' @keywords internal
 #' @noRd
 .align_env_rows <- function(env, env_ids, v_ids, n, verbose = FALSE) {

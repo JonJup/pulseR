@@ -28,7 +28,7 @@ centroids are computed from \code{polygons} via \code{\link[sf]{st_centroid}}.
 Whatever is supplied is reduced to its geometry, so an \code{sf} object and
 its \code{sfc} are treated identically.}
 
-\item{method}{Character; nearest-neighbour backend. One of:
+\item{method}{Character; nearest-neighbor backend. One of:
 \describe{
   \item{\code{"rann"}}{kd-tree lookup via \code{\link[RANN]{nn2}}. Fastest,
     but operates on planar coordinates and ignores the CRS. If \pkg{RANN}
@@ -49,7 +49,7 @@ The input graph \code{g} with additional bridge edges, guaranteed to
   form a single connected component. Every edge carries the logical
   attribute \code{bridge} (\code{TRUE} for added edges, \code{FALSE}
   otherwise) and the numeric attribute \code{bridge_dist} (bridge length in
-  metres; \code{NA} on non-bridges). The graph attribute
+  meters; \code{NA} on non-bridges). The graph attribute
   \code{bridge_dist_method} records how the length was measured and
   \code{bridge_search_method} which backend chose the pairs. If
   \code{g} is already connected only the attributes are added.
@@ -58,11 +58,11 @@ The input graph \code{g} with additional bridge edges, guaranteed to
 Iteratively bridges disconnected components of an \pkg{igraph} object by
 adding an edge between the geographically nearest pair of nodes across
 components. At each step the smallest remaining component is linked to its
-nearest neighbour, until the graph forms a single connected component.
+nearest neighbor, until the graph forms a single connected component.
 }
 \details{
-The greedy "smallest component first" strategy is cheap -- few query points
-per iteration -- and tends to produce a small set of bridge edges, but is not
+The greedy "smallest component first" strategy is cheap (few query points
+per iteration) and tends to produce a small set of bridge edges, but is not
 guaranteed to yield a Euclidean minimum spanning forest of the components.
 
 Either \code{polygons} or \code{centroids} must be supplied; if both are
@@ -84,7 +84,7 @@ The bridged pair is always chosen by nearest centroid. Its recorded length
     always at least the boundary distance, so the same bridge receives a
     larger penalty in \code{\link{add_edge_weight}}.}
 }
-Lengths are in metres for projected and geographic CRSs (great-circle for
+Lengths are in meters for projected and geographic CRSs (great-circle for
 lon/lat), and in raw coordinate units when the data have no CRS.
 }
 

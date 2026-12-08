@@ -2,7 +2,7 @@
 % Please edit documentation in R/plots.R
 \name{plot_regions}
 \alias{plot_regions}
-\title{Plot a fitted regionalisation}
+\title{Plot a fitted regionalization}
 \usage{
 plot_regions(
   x,
@@ -26,9 +26,9 @@ plot_regions(
   \item{\code{"map"}}{Hard regions, faded by confidence. The headline figure.}
   \item{\code{"crisp"}}{Hard regions at full saturation, no fading.}
   \item{\code{"confidence"}}{The \code{confidence} quantity as a continuous surface.}
-  \item{\code{"entropy"}}{Normalised membership entropy.}
+  \item{\code{"entropy"}}{Normalized membership entropy.}
   \item{\code{"transition"}}{Units whose best and second-best regions are
-    within \code{margin} — the fuzzy boundaries themselves.}
+    within \code{margin}: the fuzzy boundaries themselves.}
   \item{\code{"membership"}}{One faceted panel per region (see \code{which}).}
   \item{\code{"coassociation"}}{k x k between-region co-association heatmap.}
   \item{\code{"ordination"}}{Regions in co-association space.}
@@ -37,7 +37,7 @@ plot_regions(
 
 \item{geom}{An \code{sf} object, if not already attached.}
 
-\item{palette}{Region colours; defaults to \code{\link{pulse_palette}(x)}.}
+\item{palette}{Region colors; defaults to \code{\link{pulse_palette}(x)}.}
 
 \item{confidence}{Which quantity drives the fade and the confidence surface.
 \code{"certainty"} (default): own-region composition membership
@@ -51,7 +51,7 @@ look uncertain; use it only to compare units within one region.
 
 \item{margin}{Numeric, for \code{what = "transition"}. Default 0.1.}
 
-\item{raster, raster_px}{Rasterisation control, passed to the map builder.}
+\item{raster, raster_px}{Rasterization control, passed to the map builder.}
 
 \item{...}{Unused.}
 }
@@ -59,5 +59,5 @@ look uncertain; use it only to compare units within one region.
 A \code{ggplot} object.
 }
 \description{
-Plot a fitted regionalisation
+Plot a fitted regionalization
 }

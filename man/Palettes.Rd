@@ -5,7 +5,7 @@
 \alias{local_palette}
 \alias{meta_palette}
 \alias{mosaic_palette}
-\title{Similarity-ordered colours for the regions of a fit}
+\title{Similarity-ordered colors for the regions of a fit}
 \usage{
 pulse_palette(
   x,
@@ -34,7 +34,7 @@ mosaic_palette(
 
 \item{method}{\code{"auto"} (default), \code{"ramp1d"}, \code{"hue2d"} or
 \code{"qualitative"}. \code{"auto"} uses \code{"qualitative"} for
-\eqn{k \le 8} — at that size distinguishability beats similarity ordering —
+\eqn{k \le 8} (at that size distinguishability beats similarity ordering)
 and \code{"hue2d"} above it.}
 
 \item{dissimilarity}{Optional k x k matrix. Defaults to
@@ -51,7 +51,7 @@ luminance of the palette. Defaults 65 and 65 print and project acceptably.}
 
 \item{hue_range}{Numeric length 2, degrees, for \code{"ramp1d"}.}
 
-\item{region_colours}{Character vector of region colours, normally from
+\item{region_colours}{Character vector of region colors, normally from
 \code{\link{pulse_palette}} on the parent \code{"pulse_regions"} object.}
 
 \item{l_range}{Numeric length 2. Luminance span within a region.}
@@ -59,18 +59,18 @@ luminance of the palette. Defaults 65 and 65 print and project acceptably.}
 \item{method, chroma, luminance, hue_offset}{Passed to the palette builder.}
 }
 \value{
-Character vector of \code{k} hex colours, named by region index.
+Character vector of \code{k} hex colors, named by region index.
 
-Character vector of hex colours, one per column of \code{x$memberships}.
+Character vector of hex colors, one per column of \code{x$memberships}.
 
-Named character vector of \code{n_meta_types} hex colours.
+Named character vector of \code{n_meta_types} hex colors.
 
-Named character vector of \code{n_mosaic_types} hex colours.
+Named character vector of \code{n_mosaic_types} hex colors.
 }
 \description{
 Regions are embedded in one or two dimensions from a between-region
 dissimilarity and the embedding is mapped into HCL space, so perceptually
-close colours mean similar regions. Compute this once and pass it
+close colors mean similar regions. Compute this once and pass it
 to every plotting call for the fit; the default palette in each function is
 this same call, so figures agree unless you deliberately override.
 

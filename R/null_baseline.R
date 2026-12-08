@@ -1,10 +1,24 @@
+# =============================================================================*
+# Spatial null baseline for the Level 1 validity criteria
+#
+# Answers "do the validity indices beat data with the same spatial
+# smoothness but no placed structure?". The null randomizes env by Moran
+# eigenvector sign flips and reruns the Level 1 pipeline at one
+# configuration and every requested k.
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Exported function ----
+# -----------------------------------------------------------------------------*
+
 #' Spatial null baseline for the Level 1 validity criteria
 #'
 #' Randomizes \code{env} by random sign flips of its Moran eigenvector
-#' coefficients (spectral randomisation; Wagner and Dray 2015). This keeps
+#' coefficients (spectral randomization; Wagner and Dray 2015). This keeps
 #' column means, variances, covariances and each column's Moran's I, and
 #' removes the arrangement. Every edge weight is then recomputed as the
-#' Euclidean distance between the randomised rows of its two end units, and
+#' Euclidean distance between the randomized rows of its two end units, and
 #' the Level 1 pipeline (spanning trees, ensemble, consensus, validity
 #' criteria) is rerun at one ensemble configuration and every requested
 #' \code{final_regions}. Each replicate shows what the criteria report for data 
@@ -59,7 +73,7 @@
 #'   at random. A significant result therefore means non-random spatial
 #'   structure: discrete regions, but also a smooth gradient. A gradient that
 #'   runs in one direction across the study area is fitted better by
-#'   contiguous regions than its randomised versions are, so \code{CH_FIT}
+#'   contiguous regions than its randomized versions are, so \code{CH_FIT}
 #'   can reject the null for a gradient without discrete regions. In
 #'   simulations it did so for every such landscape, while it stayed at or
 #'   below the nominal rate on landscapes without spatial structure.
@@ -211,6 +225,10 @@ compute_null_baseline <- function(
       call. = FALSE
       )
   }
+  # Spectral rather than row permutation: permuting rows also destroys
+  # spatial autocorrelation, and contiguous regions fit any smooth field
+  # better than white noise, so a permutation null would reject almost
+  # always. The basis is computed once; each replicate only flips signs.
   U <- .moran_basis(.unit_adjacency(graph))
   
   eta_null <- NULL
@@ -220,8 +238,8 @@ compute_null_baseline <- function(
     env_b <- .spectral_randomise(env, U)
     g_b   <- graph
     igraph::E(g_b)$weight <- .null_weights(env_b)
-    ## The SSD rule and the boundary refinement read the environment
-    ## from the graph, so it must be randomized there too
+    # The SSD rule and the boundary refinement read the environment
+    # from the graph, so it must be randomized there too
     g_b   <- igraph::set_graph_attr(g_b, "env", env_b)
     tr  <- sample_spanning_trees(g_b, n = N_tree, verbose = FALSE,
                                  target_edge_turnover = target_edge_turnover,
@@ -239,12 +257,14 @@ compute_null_baseline <- function(
     )
     ens_fixed <-
       if (rpp_tied) NULL else build(rpp_of(NA))
+    # One STAB seed per replicate, shared by all k: within a replicate, k values
+    # are compared on the same column splits.
     stab_seed <- sample.int(.Machine$integer.max, 1L)
     out[[b]] <- do.call(rbind, lapply(final_regions, function(k) {
       ens <- if (rpp_tied) build(rpp_of(k)) else ens_fixed
       # Only a configuration error (the null ensemble cannot support k
       # regions) is a failed replicate. Anything else is a bug or bad
-      # input and must not count in favour of the observed data.
+      # input and must not count in favor of the observed data.
       res <- tryCatch({
         r <- 
           withCallingHandlers(
@@ -259,6 +279,8 @@ compute_null_baseline <- function(
               n_cores = n_cores, 
               verbose = FALSE
             ),
+            # Units without piece-mates are expected in random fields and
+            # would repeat the same warning B x k times; nothing to act on.
             warning = function(w)
               if (grepl("pi_support", conditionMessage(w), fixed = TRUE))
                 invokeRestart("muffleWarning")
@@ -370,6 +392,15 @@ compute_null_baseline <- function(
   )
 }
 
+# -----------------------------------------------------------------------------*
+# 2. Internal helpers and print method ----
+# -----------------------------------------------------------------------------*
+
+#' Summary table of the null: one row per k and criterion
+#'
+#' The p-values add 1 to numerator and denominator (Davison and Hinkley
+#' 1997), so an observed value better than every replicate gives
+#' 1 / (B + 1), not 0.
 #' @keywords internal
 #' @noRd
 .null_summary <- function(null, observed, cfg, skip = list()) {
@@ -405,8 +436,11 @@ compute_null_baseline <- function(
   do.call(rbind, rows)
 }
 
-# Observed validity rows for the null configuration. Accepts a tuning object
-# or a data frame; rows are kept where the configuration columns match `cfg`.
+#' Observed validity rows for the null configuration
+#'
+#' Accepts a tuning object or a data frame; rows are kept where the
+#' configuration columns match `cfg`, so observed and null values come from
+#' the same ensemble settings.
 #' @keywords internal
 #' @noRd
 .match_observed_config <- function(observed, cfg) {
@@ -422,8 +456,11 @@ compute_null_baseline <- function(
   observed
 }
 
-# k values at which the null needs STAB: those with an observed STAB, or all
-# final_regions when nothing is observed.
+#' k values at which the null needs STAB
+#'
+#' Those with an observed STAB, or all final_regions when nothing is
+#' observed. STAB dominates the run time, so it is computed only where there
+#' is an observed value to compare with.
 #' @keywords internal
 #' @noRd
 .null_stab_k <- function(observed, cfg, final_regions) {

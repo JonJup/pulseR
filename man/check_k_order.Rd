@@ -2,7 +2,7 @@
 % Please edit documentation in R/mosaic.R
 \name{check_k_order}
 \alias{check_k_order}
-\title{Sweep neighbourhood order and mosaic-type count}
+\title{Sweep neighborhood order and mosaic-type count}
 \usage{
 check_k_order(
   mosaic_input,
@@ -24,7 +24,7 @@ check_k_order(
 
 \item{coords}{Centroid matrix.}
 
-\item{k_order}{Neighbourhood orders. Default 1:5.}
+\item{k_order}{Neighborhood orders. Default 1:5.}
 
 \item{n_mosaic_types}{Candidate mosaic-type counts. Default 2:10.}
 
@@ -45,11 +45,11 @@ A data frame with one row per (\code{k_order}, \code{n_mosaic_types}),
   \code{n_mosaic_types}.
 }
 \description{
-Sweep neighbourhood order and mosaic-type count
+Sweep neighborhood order and mosaic-type count
 }
 \details{
 \code{k} is bounded on both sides: too small and the signatures are
-  noisy and saturate; too large and every neighbourhood converges on the
+  noisy and saturate; too large and every neighborhood converges on the
   global mixture, so the signature field goes flat and the clustering returns
   a few huge blobs. The returned \code{SAT} and \code{contrast} columns
   diagnose the two ends.

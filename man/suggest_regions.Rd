@@ -148,7 +148,7 @@ not only \code{$k}.
 \section{Fixed resolution}{
 
 One ensemble is built at \code{regions_per_partition} (default
-\code{3 * max(k_range)}) and summarised once at \code{k_base} regions
+\code{3 * max(k_range)}) and summarized once at \code{k_base} regions
 (default \code{2 * max(k_range)}). Smaller \eqn{k} come from merging
 adjacent base regions with the smallest Ward cost
 \eqn{n_r n_s / (n_r + n_s) ||\bar x_r - \bar x_s||^2}, so the partitions are
@@ -174,11 +174,6 @@ In simulations where a smooth gradient lay on top of real regions, the
 \code{gap_global} rule suggested about half a region too many. Read the
 suggestion together with a map of the path partitions: regions that form
 parallel bands point to a gradient.
-To hold a broad trend fixed, set \code{null_trend}: the projection of
-\code{env} on the first \code{null_trend} Moran eigenvectors (the
-broadest patterns) is the same in every replicate, and only the rest is
-randomized. This removes gradients from the test, but also part of any
-broad regional signal, so power falls as \code{null_trend} grows.
 A row permutation would destroy all spatial autocorrelation, and on data
 with spatially structured within-region variation it favors the largest
 candidate \eqn{k}. The randomization needs a dense eigendecomposition, so

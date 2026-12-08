@@ -30,8 +30,8 @@ with cross-chunk edges detected via bounding-box adjacency. Use the chunked
 path for datasets too large to hold in memory at once.}
 
 \item{min_shared_length}{Numeric scalar \eqn{\ge 0}. Minimum length of shared
-boundary required for two polygons to be considered neighbours, expressed
-in the coordinate reference system's units (metres for a projected CRS,
+boundary required for two polygons to be considered neighbors, expressed
+in the coordinate reference system's units (meters for a projected CRS,
 degrees for a geographic CRS). The default \code{0} keeps every touching
 pair. Any positive value triggers a per-candidate-edge boundary-length
 computation (see \emph{Details}), which is exact but considerably slower.}
@@ -45,7 +45,7 @@ components in the network are joined by bridge edges using
 \code{chunked = TRUE}; must be the same length as \code{polygons}. Each
 file should contain an identifier column (\code{ID} or \code{id}) listing
 the polygon identifiers to retain; polygons whose identifiers are not
-listed are filtered out before neighbour detection. Useful when
+listed are filtered out before neighbor detection. Useful when
 environmental data are stored alongside polygons in separate files and only
 polygons with matching environmental records should enter the network.}
 
@@ -58,7 +58,10 @@ columns common to every chunk). Ignored in in-memory mode. Default
 \item{queen}{Logical scalar. Contiguity rule applied \emph{consistently} to
 within-chunk and cross-chunk edges. \code{FALSE} (default) uses Rook
 contiguity (polygons must share a boundary \emph{segment}); \code{TRUE} uses
-Queen contiguity (a single shared boundary \emph{point} is sufficient).}
+Queen contiguity (a single shared boundary \emph{point} is sufficient).
+Rook is the default: a corner contact is weak evidence that two units
+are adjacent in any physical sense, and on a grid queen contiguity
+doubles the number of edges.}
 
 \item{snap}{Numeric scalar \eqn{\ge 0}. Snapping tolerance passed to
 \code{spdep::poly2nb()} to absorb minor topological inconsistencies,
@@ -89,7 +92,7 @@ A list with the following elements:
       validity repair and empty-geometry removal).}
     \item{edge_data}{A data frame with integer columns \code{from} and
       \code{to} giving connected polygon pairs as 1-based global indices,
-      logical \code{bridge} and numeric \code{bridge_dist} (metres,
+      logical \code{bridge} and numeric \code{bridge_dist} (meters,
       \code{NA} for contiguity edges). Bridge rows come last.}
     \item{chunk_meta}{Returned only when \code{chunked = TRUE}: a list with
       one entry per chunk recording file paths, node count, global index
@@ -107,9 +110,9 @@ single \pkg{sf} object, and a chunked mode that processes multiple polygon
 files sequentially to handle datasets too large to fit in memory.
 }
 \details{
-Neighbour detection within a chunk (and in memory) uses
+Neighbor detection within a chunk (and in memory) uses
 \code{spdep::poly2nb()} with the requested \code{queen} rule and \code{snap}
-tolerance. Cross-chunk neighbours use the same \code{poly2nb()} rule and
+tolerance. Cross-chunk neighbors use the same \code{poly2nb()} rule and
 \code{snap}, run on the units of each chunk pair that lie near the other
 chunk, so the two phases agree. The resulting graph is undirected, since
 spatial contiguity is symmetric.
@@ -118,7 +121,7 @@ In chunked mode the function operates in three phases:
 \enumerate{
   \item \strong{Within-chunk edges.} Each chunk is read once through a single
     loader (\code{.load_chunk()}) that validates geometries, optionally
-    filters by \code{control_paths}, and removes empties. Neighbours are
+    filters by \code{control_paths}, and removes empties. Neighbors are
     detected locally and global index offsets are tracked so node ids remain
     unique across the full network.
   \item \strong{Cross-chunk edges.} Chunk pairs whose (buffered) bounding
@@ -127,8 +130,8 @@ In chunked mode the function operates in three phases:
     evaluated. Pairs whose bounding boxes are clearly disjoint are skipped,
     which is what makes the chunked path scalable.
   \item \strong{Assembly.} Edges are concatenated, an \pkg{igraph} object is
-    built directly from integer vertex ids and simplified, and -- when
-    \code{connect_islands = TRUE} and more than one component remains --
+    built directly from integer vertex ids and simplified. When
+    \code{connect_islands = TRUE} and more than one component remains,
     \code{connect_components()} is called using polygon centroids collected
     across chunks.
 }
@@ -151,7 +154,7 @@ This function depends on a package-internal \code{connect_components()}
 
 Edges added by \code{connect_islands = TRUE} are not contiguity. Every edge
 carries \code{bridge} (\code{TRUE} for bridges) and \code{bridge_dist}
-(bridge length in metres, \code{NA} otherwise). The length is measured
+(bridge length in meters, \code{NA} otherwise). The length is measured
 differently in the two modes, recorded in the graph attribute
 \code{bridge_dist_method}:
 \describe{
@@ -164,9 +167,9 @@ differently in the two modes, recorded in the graph attribute
 }
 The graph attribute \code{bridge_scale_default} holds the default length
 scale for the bridge penalty in \code{\link{add_edge_weight}}: the median,
-over units with a contiguity neighbour, of the centroid distance to the
-nearest such neighbour (metres). \code{\link{compute_all_signatures}}
-excludes bridges from Level 3 neighbourhoods by default.
+over units with a contiguity neighbor, of the centroid distance to the
+nearest such neighbor (meters). \code{\link{compute_all_signatures}}
+excludes bridges from Level 3 neighborhoods by default.
 }
 
 \section{Coordinate reference system}{
@@ -189,7 +192,7 @@ igraph::ecount(network$graph)
 queen <- build_network(pulse_grid, queen = TRUE, verbose = FALSE)
 igraph::ecount(queen$graph)
 
-# Require at least 500 m of shared boundary (metres, because the CRS is
+# Require at least 500 m of shared boundary (meters, because the CRS is
 # projected): this drops the corner-only links. Slow on large inputs, so
 # shown on a 3 x 3 corner of the grid.
 xy     <- sf::st_coordinates(sf::st_centroid(sf::st_geometry(pulse_grid)))
@@ -227,6 +230,6 @@ if (requireNamespace("sfarrow", quietly = TRUE) &&
 
 }
 \seealso{
-\code{\link[spdep]{poly2nb}} for neighbour detection,
+\code{\link[spdep]{poly2nb}} for neighbor detection,
   \code{\link[igraph]{make_empty_graph}} for graph construction.
 }

@@ -1,3 +1,16 @@
+# =============================================================================*
+# Environment matrix for graphs with external edge weights
+#
+# The ssd cut rule, boundary refinement and the default validity indices
+# need the environment matrix on the graph. add_edge_weight() stores it;
+# set_env() stores it when the weights come from elsewhere (e.g. GDM).
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Exported function ----
+# -----------------------------------------------------------------------------*
+
 #' Store the environment matrix on a graph with its own edge weights
 #'
 #' The default Level 1 settings, \code{cut_rule = "ssd"} and
@@ -20,7 +33,7 @@
 #' @param variables Character vector of columns to use. \code{NULL} (default)
 #'   uses every numeric column except the ID column and columns named
 #'   \code{true_*}.
-#' @param scale Logical. Standardise each column to mean 0 and SD 1, dropping
+#' @param scale Logical. Standardize each column to mean 0 and SD 1, dropping
 #'   constant columns. Default \code{FALSE}: the matrix is stored as given, so
 #'   transformed predictors keep their fitted weighting. Set \code{TRUE} for
 #'   raw predictors on different scales.
@@ -40,7 +53,7 @@
 #' ways forward:
 #' \itemize{
 #'   \item Store a matrix with \code{set_env()}. For weights from a
-#'     generalised dissimilarity model (GDM), use the I-spline-transformed
+#'     generalized dissimilarity model (GDM), use the I-spline-transformed
 #'     predictors with \code{scale = FALSE}. GDM distance is the Manhattan
 #'     distance between transformed predictors passed through a link
 #'     function, whereas the cuts and the refinement use squared Euclidean
@@ -54,8 +67,9 @@
 #' the space of the validity indices \code{CH_FIT} and \code{R2_FIT}, which
 #' default to the stored matrix.
 #'
-#' \code{\link{compute_null_baseline}} permutes environment rows and recomputes
-#' the weights as Euclidean distances, so it needs weights that this matrix
+#' \code{\link{compute_null_baseline}} randomizes the environment matrix
+#' (Moran eigenvector sign flips) and recomputes the weights as Euclidean
+#' distances, so it needs weights that this matrix
 #' reproduces (correlation above 0.999). With \code{verbose = TRUE},
 #' \code{set_env()} reports this correlation. Weights from another model, such
 #' as GDM, usually do not pass this check.
@@ -84,7 +98,7 @@ set_env <- function(graph, env, env_id = NULL, variables = NULL,
         env <- as.data.frame(env, stringsAsFactors = FALSE)
         n   <- igraph::vcount(graph)
 
-        # ---- IDs ------------------------------------------------------------
+        # --- IDs -------------------------------------------------------------*
         if (!is.null(env_id)) {
                 if (!is.character(env_id) || length(env_id) != 1L || !env_id %in% names(env))
                         stop("`env_id` must name one column of `env`.", call. = FALSE)
@@ -101,7 +115,7 @@ set_env <- function(graph, env, env_id = NULL, variables = NULL,
                         if (is.null(env_ids)) "ID column in `env`" else "`polygon_id` on `graph`"),
                         call. = FALSE)
 
-        # ---- Columns --------------------------------------------------------
+        # --- Columns ---------------------------------------------------------*
         if (!is.null(variables)) {
                 miss <- setdiff(variables, names(env))
                 if (length(miss))
@@ -125,7 +139,7 @@ set_env <- function(graph, env, env_id = NULL, variables = NULL,
         X <- as.matrix(env[, cols, drop = FALSE])
         storage.mode(X) <- "double"
 
-        # ---- Rows -----------------------------------------------------------
+        # --- Rows ------------------------------------------------------------*
         X <- .align_env_rows(X, env_ids, v_ids, n, verbose = verbose)
         if (anyNA(X)) {
                 n_na <- colSums(is.na(X))
@@ -137,6 +151,9 @@ set_env <- function(graph, env, env_id = NULL, variables = NULL,
         }
         .warn_id_like(X, "`env_id` or `variables`")
 
+        # Default scale = FALSE, unlike add_edge_weight(): transformed predictors
+        # (e.g. GDM I-splines) carry their fitted weighting, and standardizing
+        # would give every predictor the same weight again.
         if (scale) {
                 sds   <- apply(X, 2L, stats::sd)
                 const <- !(sds > 0)
@@ -157,6 +174,9 @@ set_env <- function(graph, env, env_id = NULL, variables = NULL,
                                 nrow(X), ncol(X), paste(colnames(X), collapse = ", ")))
                 w <- igraph::edge_attr(graph, "weight")
                 if (!is.null(w) && length(w) > 1L) {
+                        # The null baseline rebuilds edge weights from this matrix. If they do not
+                        # reproduce the fitted weights, the null would test a different graph than
+                        # the one the regions came from.
                         r <- suppressWarnings(stats::cor(.edge_weights_from_env(graph, X), w))
                         message(sprintf(paste0(
                                 "Correlation between Euclidean distances on it and E(graph)$weight: ",
@@ -167,6 +187,10 @@ set_env <- function(graph, env, env_id = NULL, variables = NULL,
         }
         igraph::set_graph_attr(graph, "env", X)
 }
+
+# -----------------------------------------------------------------------------*
+# 2. Internal checks ----
+# -----------------------------------------------------------------------------*
 
 #' Check the environment matrix the Level 1 defaults need
 #'

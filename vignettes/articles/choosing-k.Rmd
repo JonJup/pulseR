@@ -32,11 +32,10 @@ The number of regions, `k`, does not.
 `get_regions()` wants `final_regions` from you.
 This article walks through the tools pulseR offers to choose `k`, to check the choice, and where each of them can fool you.
 
-pulseR offers four functions which answer four different but related questions. However, none of them hands you a "true `k`":
+pulseR offers three functions which answer three different but related questions. However, none of them hands you a "true `k`":
 
 | Question | Function | Cost | What it cannot tell you |
 |---|---|---|---|
-| Does the data or the ensemble setting decide how many regions come out? | `check_native_regions()` | Seconds to minutes | Which `k` is right. It has no null model. |
 | Which candidate `k` fits best? | `tune_regions()` (or `get_regions()` with several `final_regions`) | Minutes | Whether any `k` beats no structure. |
 | Does a fit beat data with no regions? | `compute_null_baseline()` | `B` times one tuning pass | How many regions there are. |
 | Which `k` does the data support? | `suggest_regions()` | `B` pipeline reruns | Anything for edge weights that are not Euclidean distances (for example GDM). Experimental. |
@@ -134,79 +133,13 @@ knitr::kable(pc$size$summary4, digits = 3)
 knitr::kable(pc$size$summary6, digits = 3)
 ```
 
-Here the result is `converged = ` `r isTRUE(pc$size$converged)`.
-
 What if the curve flattens out below 1?
 That is not a problem of ensemble size.
 `search_floor` (`r fmt(pc$size$search_floor)`) is the ARI between two consensus runs on the *same* trees, just with different random restarts of the search.
 If the split-half ARI sits close to that floor, more trees will not help.
 What is left is either search noise (raise `n_runs`) or real ambiguity between partitions that are almost equally good.
 
-## 1. What sets the number of regions?
-
-Here is a question that sounds odd at first: does the number of regions you get come from the data, or from your settings?
-
-Each tree is cut into `regions_per_partition` pieces.
-If the data have no strong regional structure, finer cutting just produces more small regions, and the count follows the setting.
-If the data do have structure, the count should settle down no matter how finely you cut.
-
-When `salso` gets no target number of regions, it picks one on its own.
-`check_native_regions()` asks it to do that for several ensemble settings, on one fixed sample of units.
-The rows differ only in the ensemble, so we can see what drives the count.
-
-```{r native, eval = FALSE}
-```
-
-```{r native-table, echo = FALSE}
-knitr::kable(pc$native, digits = 2)
-```
-
-The `ratio` column is
-
-$$
-\text{ratio} = \frac{\text{native_{regions}}}{\text{regions_{perPartition}}}.
-$$
-
-Read `native_regions` against `regions_per_partition`:
-
-- **It rises in step**, so the ratio stays constant.
-  Then the ensemble settings set the count.
-  The data alone do not support a particular `k`.
-- **It levels off.**
-  The plateau is a number of regions that survives finer and finer cutting.
-  That makes it a candidate, not a result.
-- **`capped = TRUE`.**
-  salso hit its cap on the number of clusters, so the count is only a lower bound.
-
-Compare the rows with each other, not with a count on the full data.
-On a sample (`sample_size < N`), small regions can be missed.
-And keep in mind that this is a diagnostic: no null model, no uncertainty.
-
-Across these rows, `native_regions` ranges from `r min(pc$native$native_regions)` to `r max(pc$native$native_regions)`.
-With four planted regions, we would hope to see the count level off at about 4.
-
-Whether it can level off depends on the ensemble, too.
-If every tree is cut in nearly the same places, the extra cuts inside a uniform region never disagree, and salso has no reason to merge the pieces again.
-So here is the same check on a more diverse ensemble: more edges swapped per tree (`target_edge_turnover = 0.3`), and cuts that follow the edge weights less strictly (`weight_exponent = 1`).
-
-```{r native-diverse, eval = FALSE}
-```
-
-```{r native-diverse-table, echo = FALSE}
-knitr::kable(pc$native_div, digits = 2)
-```
-
-<!-- CHECK after precompute: on pulse_grid the default ensemble did not level
-off (5, 7, 12, 30 for regions_per_partition 6, 9, 15, 30). Compare the two
-tables. (1) If only the diverse ensemble levels off near 4, keep this
-paragraph and add: "Run the check with a diverse ensemble." (2) If neither
-levels off, replace the reading guide above with: "In our tests the count
-followed regions_per_partition even with four clear regions. Treat this check
-as a warning sign only when the count stays flat, not as a way to find k." -->
-
-Across these rows, `native_regions` ranges from `r min(pc$native_div$native_regions)` to `r max(pc$native_div$native_regions)`.
-
-## 2. Which candidate `k` fits best?
+## 1. Which candidate `k` fits best?
 
 Now we get to the tool most people reach for first: try several values of `k` and see which one scores best.
 
@@ -295,7 +228,7 @@ These two indices have real limits:
 
 - **They rank. They do not test.**
   Borda always returns a winner, even on data with no regions at all.
-  Section 5 shows this in action.
+  Section 4 shows this in action.
 - **CH_FIT is an internal index.**
   It is computed on the same matrix the trees were cut in.
   So it measures fit to that space, not agreement with independent data.
@@ -328,7 +261,7 @@ knitr::kable(pc$by_ntree[, c("N_tree", "CH_FIT", "STAB")], digits = 3,
 
 <!-- CHECK after precompute: STAB should rise with N_tree in the table above. -->
 
-## 3. Does any `k` beat data with no regions?
+## 2. Does any `k` beat data with no regions?
 
 A ranking always has a winner.
 What it cannot say is "none of these is any good".
@@ -448,7 +381,7 @@ There is no universal good value for $m$.
 Choose it on simulated landscapes that resemble yours, *before* you look at the real data, so the choice cannot depend on the result you hoped for.
 
 
-## 4. Which `k` does the data support?
+## 3. Which `k` does the data support?
 
 So far we have a ranking that cannot say "none", and a test that cannot say "how many".
 `suggest_regions()` tries to do both at once.
@@ -468,7 +401,7 @@ $$
 $$
 
 Every candidate `k` is then scored on the same ensemble.
-The same path is built on each of $B$ spectrally randomised data sets, with the same kind of null as in section 3, drawn afresh here.
+The same path is built on each of $B$ spectrally randomised data sets, with the same kind of null as in section 2, drawn afresh here.
 The gap at `k` is how much faster $W$ falls on the real data than on the nulls:
 
 $$
@@ -540,7 +473,7 @@ Why only a second opinion?
   $W_k$ and the null are computed on the stored matrix.
   Weights from another model, such as GDM, are not distances on that matrix, so the method does not apply.
 
-## 5. Where the criteria fail
+## 4. Where the criteria fail
 
 All of these tools are only useful if you know how they behave when there is nothing to find, or when the signal is weak.
 We tested that on many simulated landscapes; the full design and results are in the supplementary material of the pulseR paper [add link].
@@ -559,7 +492,7 @@ changes. -->
 - **But a gradient is not "no structure".**
   The CH_FIT test rejected all 97 landscapes that had a smooth gradient and no regions.
   A significant result means non-random spatial structure, which need not be regions.
-  That is what `null_trend` (section 3) is for.
+  That is what `null_trend` (section 2) is for.
 - **STAB has little power as a test.**
   With few splits, it rejected in only 2–10% of landscapes of every type, with or without regions.
   Use it to compare candidates, not to test against the null.
@@ -567,7 +500,7 @@ changes. -->
   From moderate contrast on, its suggestion was closer to the truth than simply taking the middle candidate (mean absolute error 0.78 against 1.20), and at strong contrast it was exact in 96% of landscapes.
   With little or no signal it suggested too few regions (on average 1.8 too few without any signal).
 
-## 6. What to report
+## 5. What to report
 
 Back to the reviewer from the beginning, who wants to know where `k` came from.
 A defensible answer has five parts:
@@ -584,7 +517,7 @@ A defensible answer has five parts:
    The `suggest_regions()` suggestion, its plausible set, and the native-region check.
 5. **Show sensitivity.**
    Refit at the neighbouring `k` and report what changes.
-   Say which of the failure modes from section 5 might apply to your data.
+   Say which of the failure modes from section 4 might apply to your data.
 
 Here is a sentence for the methods section; fill in the placeholders from your own run:
 

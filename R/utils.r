@@ -1,12 +1,20 @@
 # =============================================================================*
-# Package utility helpers: neighbour lists, validation, messages, RNG, ARI
+# Shared helpers
+#
+# Neighbor lists, argument checks, messages, progress, entropy, partition
+# comparison (ARI, silhouette), local RNG seeding and once-per-session
+# warnings. Used by all three levels.
 # =============================================================================*
 
 
-#' Convert an spdep neighbour list to an edge list
+# -----------------------------------------------------------------------------*
+# 1. Graph helpers ----
+# -----------------------------------------------------------------------------*
+
+#' Convert an spdep neighbor list to an edge list
 #'
 #' Flattens an \code{spdep} \code{nb} object into a two-column \code{data.frame}
-#' of undirected edges (upper triangle only), using the neighbour list's own
+#' of undirected edges (upper triangle only), using the neighbor list's own
 #' 1-based region indices.
 #'
 #' @param nb An \code{spdep} \code{nb} object (e.g. from
@@ -15,7 +23,7 @@
 #' @return A \code{data.frame} with integer columns \code{from} and \code{to}.
 #'   Returns a 0-row (but correctly typed) data.frame when there are no edges.
 #'
-#' @details spdep encodes a region with no neighbours as the single value
+#' @details spdep encodes a region with no neighbors as the single value
 #'   \code{0L}; those entries are dropped. Only pairs with \code{to > from} are
 #'   kept, so each undirected edge appears once.
 #'
@@ -28,11 +36,15 @@
         n    <- length(nb)
         from <- rep.int(seq_len(n), lengths(nb))
         to   <- unlist(nb, use.names = FALSE)
-        keep <- to != 0L & to > from        # drop "no neighbour" (0) and lower triangle
+        keep <- to != 0L & to > from        # drop "no neighbor" (0) and lower triangle
         
         data.frame(from = from[keep], to = to[keep])
 }
 
+
+# -----------------------------------------------------------------------------*
+# 2. Messages and argument checks ----
+# -----------------------------------------------------------------------------*
 
 #' Emit a progress message when verbose
 #' @keywords internal
@@ -54,7 +66,10 @@
 }
 
 
-#' Is a package installed? (A wrapper so tests can mock it.)
+#' Is a package installed?
+#'
+#' A separate wrapper so tests can mock a missing Suggests package without
+#' uninstalling it.
 #' @keywords internal
 #' @noRd
 .has_pkg <- function(pkg) requireNamespace(pkg, quietly = TRUE)
@@ -96,8 +111,9 @@
         longlat <- sf::st_is_longlat(crs)
         
         if (isTRUE(longlat)) {
-                # Single-line string: the original spanned source lines, so the message
-                # printed with literal newlines and the source indentation baked in.
+                # A message, not a warning: lon/lat input is legitimate for small
+                # study areas. A missing CRS is warned about because then nobody
+                # knows what the distance units are.
                 .log(verbose,
                      paste("CRS is geographic (lon/lat): distance thresholds are in degrees",
                            "and centroids are planar approximations. Consider projecting first."))
@@ -111,6 +127,10 @@
 # R CMD check does not raise "no visible binding for global variable".
 #' @importFrom utils globalVariables
 utils::globalVariables(".data")
+
+# -----------------------------------------------------------------------------*
+# 3. Progress reporting ----
+# -----------------------------------------------------------------------------*
 
 #' Build a throttled progress reporter for a loop of known length
 #'
@@ -129,6 +149,9 @@ utils::globalVariables(".data")
         last_frac <- -Inf
         function(i) {
                 frac <- i / total
+                # Throttled so loops over thousands of trees or configurations do
+                # not flood the console. The last iteration (frac == 1) always
+                # prints, so the user sees the total elapsed time.
                 if (frac < 1 && (frac - last_frac) < report_every) return(invisible(NULL))
                 last_frac <<- frac
                 elapsed <- proc.time()[["elapsed"]] - t0
@@ -154,10 +177,17 @@ utils::globalVariables(".data")
         sprintf("%dh %02dm %02ds", seconds %/% 3600, (seconds %% 3600) %/% 60, seconds %% 60)
 }
 
+# -----------------------------------------------------------------------------*
+# 4. Entropy ----
+# -----------------------------------------------------------------------------*
+
 #' Elementwise x log x with 0 log 0 = 0
 #'
 #' Entries that are not > 0 (zero, negative) contribute 0. NA stays NA.
 #' Keeps dim and dimnames, so it works on vectors, matrices and tables.
+#' Contingency tables of pieces x regions are mostly zeros, so the 0 log 0
+#' convention is needed for every VI, entropy and JS computation in the
+#' package.
 #' @keywords internal
 #' @noRd
 .xlogx  <- function(p) { 
@@ -169,6 +199,8 @@ utils::globalVariables(".data")
 #' @rdname dot-xlogx
 #' @keywords internal
 #' @noRd
+# Base-2 version. salso reports its generalized VI loss in bits, so the loss
+# terms in regions.R use log2 to stay on salso's scale.
 .xlog2x <- function(p) {
         out <- p * log2(p)
         out[!(p > 0)] <- 0
@@ -180,15 +212,19 @@ utils::globalVariables(".data")
 #' @noRd
 .entropy <- function(p) -sum(.xlogx(p))
 
-#' Row-wise Shannon entropy (nats), rows not renormalised
+#' Row-wise Shannon entropy (nats), rows not renormalized
 #'
-#' Not the same as .row_entropy() in regions.R, which renormalises rows and
-#' divides by log(k).
+#' Not the same as .row_entropy() in regions.R, which renormalizes rows and
+#' divides by log(k). This version is the building block of the
+#' Jensen-Shannon divergence at Level 3, where rows are already
+#' distributions and the unnormalized value is what the decomposition needs.
 #' @keywords internal
 #' @noRd
 .ent_rows <- function(P) -rowSums(.xlogx(as.matrix(P)))
 
-# Partition comparison helpers ---------------------------------------------
+# -----------------------------------------------------------------------------*
+# 5. Partition comparison ----
+# -----------------------------------------------------------------------------*
 
 #' Adjusted Rand index from a contingency table (Hubert & Arabie 1985)
 #'
@@ -212,6 +248,9 @@ utils::globalVariables(".data")
         s_b  <- c2(colSums(tab))
         expected <- s_a * s_b / (n * (n - 1) / 2)
         denom    <- 0.5 * (s_a + s_b) - expected
+        # A zero denominator means both partitions are trivial in the same way
+        # (one block each, or all singletons). They agree, so return 1 rather
+        # than NaN, which would drop the comparison from STAB averages.
         if (abs(denom) < 1e-12) return(1)
         (s_ij - expected) / denom
 }
@@ -227,11 +266,13 @@ utils::globalVariables(".data")
 #'
 #' @details Used by the STAB indices (\code{.stability_consensus()},
 #'   \code{.stability_pam_diss()}) and the meta-type crossing summary. Crisp ARI
-#'   on argmax labels rather than a fuzzy-ARI generalisation because (i)
+#'   on argmax labels rather than a fuzzy-ARI generalization because (i)
 #'   stability of *structure* is what matters here, not stability of *softness*,
-#'   and (ii) it has no dependencies. If a non-trivial fraction of objects have
-#'   a top-two membership margin below ~0.1, consider substituting a
-#'   Hüllermeier–Rifqi or Campello fuzzy Rand index (not implemented).
+#'   and (ii) it has no dependencies. When many objects have a top-two
+#'   membership margin below about 0.1, the argmax flips on small changes and
+#'   crisp ARI understates agreement; a fuzzy Rand index (Hüllermeier and
+#'   Rifqi, or Campello) would then be the better measure. It is not
+#'   implemented.
 #'
 #' @keywords internal
 #' @noRd
@@ -256,9 +297,11 @@ utils::globalVariables(".data")
 
 #' Crisp Rousseeuw silhouette from a dissimilarity matrix
 #'
-#' Vectorised over the cluster axis; O(N k) after the N x N matrix is
-#' materialised. Intended for a subsample of moderate size (a few thousand
-#' rows), not the full graph.
+#' Vectorized over the cluster axis; O(N k) after the N x N matrix is
+#' materialized. Intended for a subsample of moderate size (a few thousand
+#' rows), not the full graph. Written here instead of calling
+#' \code{cluster::silhouette()} so that it accepts a plain matrix that is
+#' reused across candidate k without rebuilding a \code{dist} object.
 #'
 #' @param D Dissimilarity, either a \code{dist} object or a full N x N matrix.
 #' @param labels Integer vector of cluster labels of length N.
@@ -285,6 +328,7 @@ utils::globalVariables(".data")
         eps <- .Machine$double.eps
         for (i in seq_len(N)) {
                 o <- own_idx[i]
+                # Rousseeuw's convention: a singleton has silhouette 0.
                 if (cluster_sizes[o] <= 1L) { s[i] <- 0; next }
                 means <- sums[i, ] / cluster_sizes
                 # Own-cluster mean excludes self (self-distance is 0, so subtract nothing
@@ -297,12 +341,20 @@ utils::globalVariables(".data")
         s
 }
 
+# -----------------------------------------------------------------------------*
+# 6. RNG ----
+# -----------------------------------------------------------------------------*
+
 #' Seed the RNG for the rest of the calling function
 #'
 #' Sets \code{seed} and registers an exit handler in the caller's frame that
 #' restores the caller's RNG state, including "no state yet" (it then removes
 #' the \code{.Random.seed} that \code{set.seed()} created). \code{NULL} does
-#' nothing.
+#' nothing, so a \code{set.seed()} before the call still governs the run.
+#'
+#' A package function must not move the user's global RNG stream as a side
+#' effect. Restoring it here means a seeded call is reproducible and leaves
+#' the stream of the surrounding script exactly where it was.
 #' @keywords internal
 #' @noRd
 .local_seed <- function(seed, envir = parent.frame()) {
@@ -315,11 +367,17 @@ utils::globalVariables(".data")
                         if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE))
                                 rm(".Random.seed", envir = .GlobalEnv)
         }
+        # on.exit() is evaluated in the caller's frame, so the seed stays in
+        # force until the caller returns, not just until this helper does.
         do.call(on.exit, list(bquote(.(restore)()), add = TRUE), envir = envir)
         set.seed(seed)
         invisible(NULL)
 }
 
+
+# -----------------------------------------------------------------------------*
+# 7. Input hygiene and session state ----
+# -----------------------------------------------------------------------------*
 
 #' Warn about columns that look like unit IDs
 #'
@@ -333,6 +391,8 @@ utils::globalVariables(".data")
 #' @keywords internal
 #' @noRd
 .warn_id_like <- function(X, how) {
+        # Below 10 rows a real integer predictor is often all-distinct by
+        # chance, so the check would mostly raise false alarms.
         if (nrow(X) < 10L) return(invisible(X))
         id_like <- vapply(seq_len(ncol(X)), function(j) {
                 x <- X[, j]

@@ -2,7 +2,7 @@
 % Please edit documentation in R/mosaic.R
 \name{compute_neighbourhood_weights}
 \alias{compute_neighbourhood_weights}
-\title{Kernel weights on the stored neighbourhood pattern}
+\title{Kernel weights on the stored neighborhood pattern}
 \usage{
 compute_neighbourhood_weights(
   Rk,
@@ -19,16 +19,16 @@ compute_neighbourhood_weights(
 \item{kernel}{\code{"none"}, \code{"gaussian"}, \code{"exponential"} or
 \code{"linear"}.}
 
-\item{sigma}{Bandwidth. A positive number (map units — the interpretable
+\item{sigma}{Bandwidth. A positive number (map units; the interpretable
 choice), \code{"global"} for the median of all stored positive
-focal-neighbour distances, or \code{"adaptive"} for a per-focal median.}
+focal-neighbor distances, or \code{"adaptive"} for a per-focal median.}
 }
 \value{
 Sparse \code{CsparseMatrix}, same pattern as \code{Rk}.
 }
 \description{
 Returns a sparse matrix with the pattern of \code{Rk} whose entry
-\eqn{(u, f)} is the kernel weight of neighbour \eqn{u} for focal \eqn{f}.
+\eqn{(u, f)} is the kernel weight of neighbor \eqn{u} for focal \eqn{f}.
 }
 \details{
 \strong{Prefer a fixed \code{sigma} in map units.} An adaptive per-focal

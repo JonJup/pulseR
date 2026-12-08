@@ -156,7 +156,7 @@ caller's RNG state is restored on exit.}
 An object of class \code{"pulse_regions"}, a list with
   \describe{
     \item{\code{memberships}}{\eqn{N \times k} matrix \eqn{\Pi}. Rows sum
-      to 1; filled from graph neighbours (see compute_consensus() Details);
+      to 1; filled from graph neighbors (see compute_consensus() Details);
        all-zero for uncovered units when
       \code{prior_strength = Inf}.}
     \item{\code{entropy}}{Row entropy of \code{memberships}.}
@@ -188,7 +188,7 @@ An object of class \code{"pulse_regions"}, a list with
 }
 \description{
 Samples spanning trees, cuts them into an ensemble of contiguous
-partitions, and summarises the ensemble as \code{final_regions} consensus
+partitions, and summarizes the ensemble as \code{final_regions} consensus
 regions with composition memberships \eqn{\Pi}. If any of
 \code{regions_per_partition}, \code{weight_exponent}, \code{N_tree} or
 \code{final_regions} has more than one value, the configuration is chosen
@@ -216,10 +216,6 @@ tuned$hard_labels |> table()
 
 }
 \seealso{
-\code{\link{sample_spanning_trees}},
-  \code{\link{compute_ensemble}},
-  \code{\link{compute_consensus}}, \code{\link{tune_regions}}.
-
 \code{\link{sample_spanning_trees}},
   \code{\link{compute_ensemble}},
   \code{\link{compute_consensus}}, \code{\link{tune_regions}},

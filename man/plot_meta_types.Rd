@@ -26,9 +26,9 @@ plot_meta_types(
 \describe{
   \item{\code{"map"}}{Meta-types in space, faded by confidence.}
   \item{\code{"composition"}}{The diagnostic figure. One bar per meta-type,
-    segments coloured by the parent region of each local type it absorbed.
-    Multi-coloured bars mean types recur across regions and the merge has
-    decoupled class from location; single-coloured bars mean it has not,
+    segments colored by the parent region of each local type it absorbed.
+    Multi-colored bars mean types recur across regions and the merge has
+    decoupled class from location; single-colored bars mean it has not,
     and the mosaic level will keep reproducing the region map.}
   \item{\code{"overlap"}}{Local-type distance matrix ordered by the merge
     tree, with a region annotation strip.}
@@ -43,9 +43,9 @@ plot_meta_types(
 
 \item{geom}{An \code{sf} object, if not attached.}
 
-\item{palette}{Meta-type colours; defaults to \code{\link{meta_palette}(x)}.}
+\item{palette}{Meta-type colors; defaults to \code{\link{meta_palette}(x)}.}
 
-\item{region_colours}{Region colours for the annotation in
+\item{region_colours}{Region colors for the annotation in
 \code{"composition"} and \code{"overlap"}, normally
 \code{\link{pulse_palette}} on the level-1 fit.}
 
@@ -55,7 +55,7 @@ plot_meta_types(
 \item{rescale_confidence}{Map the row maximum from \eqn{[1/M, 1]} onto
 \eqn{[0, 1]} before fading. Default \code{TRUE}.}
 
-\item{raster, raster_px}{Rasterisation control.}
+\item{raster, raster_px}{Rasterization control.}
 
 \item{...}{Unused.}
 }

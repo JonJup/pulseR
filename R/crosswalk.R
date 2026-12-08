@@ -1,5 +1,14 @@
-# -----------------------------------------------------------------------------*
+# =============================================================================*
 # Crosswalk between a pulseR typology and an external typology
+#
+# Compares any pulseR level with an existing classification of the same
+# units. Every summary is built from one membership-weighted overlap table,
+# J = U' W V, so crisp and fuzzy results differ only in the inputs.
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Constants and exported function ----
 # -----------------------------------------------------------------------------*
 
 .CW_CLASSES <- c("pulse_regions", "pulse_regions_tuning", "pulse_local_types",
@@ -14,7 +23,7 @@
 #' Cross-tabulates a pulseR typology (any level) against an existing typology
 #' defined on the same spatial units (an existing ecoregion map, an agency
 #' classification, a land-system map, or another pulseR run)
-#' and summarises how the two correspond: overall agreement, which types map
+#' and summarizes how the two correspond: overall agreement, which types map
 #' onto which, and where on the map they disagree.
 #'
 #' Both typologies are turned into unit-by-type membership matrices (a crisp
@@ -42,7 +51,7 @@
 #'
 #' @section External typologies assembled from parts:
 #' An external typology built from independently defined parts (one system
-#' per jurisdiction, basin or survey programme, each with its own labels) has
+#' per jurisdiction, basin or survey program, each with its own labels) has
 #' a block structure that inflates agreement, because the parts alone already
 #' predict much of the label. Run one crosswalk per part instead, with
 #' \code{min_coverage = 0}, and compare the results with
@@ -57,7 +66,7 @@
 #'   Geometry is ignored; units are matched by \code{id}.
 #' @param label Name of the column holding the external type (crisp), or a
 #'   character vector of column names holding external memberships (fuzzy).
-#'   Fuzzy rows are renormalised to sum to one, with a warning if needed.
+#'   Fuzzy rows are renormalized to sum to one, with a warning if needed.
 #' @param units Unit identifiers of \code{x} in graph vertex order: either a
 #'   vector, or the \pkg{igraph} object returned by
 #'   \code{build_network()}, whose \code{polygon_id} vertex attribute is
@@ -92,7 +101,7 @@
 #'       \code{pulse_given_ext} (where an external type goes).}
 #'     \item{\code{agreement}}{Data frame with columns \code{index},
 #'       \code{crisp} and \code{fuzzy}. Indices: ARI, AMI, NMI (arithmetic
-#'       normalisation), VI and its two parts \code{H_ext_given_pulse} (zero
+#'       normalization), VI and its two parts \code{H_ext_given_pulse} (zero
 #'       when PULSE types nest in external types) and \code{H_pulse_given_ext}
 #'       (zero when external types nest in PULSE types), both in nats,
 #'       \code{purity}, \code{inverse_purity}, Cramer's V, and the
@@ -146,7 +155,7 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
         ids <- .cw_unit_ids(units, length(side$row_of_unit))
         ext <- .cw_external(external, label, id, weights)
         
-        # --- match units ---------------------------------------------------*
+        # --- Match units -----------------------------------------------------*
         pos   <- match(ids, ext$id)
         typed <- !is.na(side$row_of_unit)
         keep  <- typed & !is.na(pos)
@@ -187,9 +196,12 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
         if (any(abs(rs - 1) > 1e-6))
                 warning("PULSE membership rows do not sum to one; renormalised.", call. = FALSE)
         
-        # --- overlap tables ------------------------------------------------*
-        ## Weights and renormalisation go into the narrow external side, so the
-        ## N x K membership matrix is never copied.
+        # --- Overlap tables --------------------------------------------------*
+        # Weights and renormalization go into the narrow external side, so the
+        # N x K membership matrix is never copied.
+        # Jf: fuzzy overlap; Jc: crisp overlap with weights; Cn: crisp unit
+        # counts, needed separately because chance correction (ARI, AMI)
+        # assumes integer counts.
         wf <- w / rs
         if (is.null(ext$V)) {
                 Se <- Matrix::sparseMatrix(i = r, j = he, x = wf, dims = c(nrow(U), L))
@@ -206,7 +218,7 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
         dn <- list(pulse = side$labels, external = ext$labels)
         dimnames(Jf) <- dimnames(Jc) <- dimnames(Cn) <- dn
         
-        # --- agreement and type relations ----------------------------------*
+        # --- Agreement and type relations ------------------------------------*
         by_region <- NULL
         if (local_scope == "within_region") {
                 wr <- .cw_within_region(Jf, Jc, Cn, side$region_of_type, nesting, ami_max_terms)
@@ -222,7 +234,11 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
                                          .cw_types(Jc, nesting, "crisp")$cols))
         }
         
-        # --- unit table ----------------------------------------------------*
+        # --- Unit table ------------------------------------------------------*
+        # support: probability of the unit's external label predicted from its
+        # PULSE memberships through the fuzzy crosswalk (U times the
+        # row-conditional overlap). Low support marks units where the two
+        # typologies disagree, whatever the crisp labels say.
         Pf <- .cw_cond_rows(Jf)
         M  <- U %*% Pf                                   # nrow(U) x L, small
         support <- if (is.null(ext$V)) M[cbind(r, he)] / rs
@@ -265,15 +281,15 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
 
 
 # -----------------------------------------------------------------------------*
-# Inputs
+# 2. Inputs ----
 # -----------------------------------------------------------------------------*
 
 #' PULSE side of a crosswalk: memberships, hard labels, unit-to-row map
 #' @keywords internal
 #' @noRd
 .cw_pulse_side <- function(x) {
-        ## best_result is a "pulse_consensus" (or, for prior_strength = Inf, a
-        ## plain list), so it is read as regions without a class check.
+        # best_result is a "pulse_consensus" (or, for prior_strength = Inf, a
+        # plain list), so it is read as regions without a class check.
         from_tuning <- inherits(x, "pulse_regions_tuning")
         if (from_tuning) {
                 x <- x$best_result
@@ -312,9 +328,9 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
         K    <- ncol(U)
         if (length(hard) != nrow(U))
                 stop("Hard labels and membership rows differ in length.", call. = FALSE)
-        ## Units without a usable type -- NA hard label (uncovered under an exact
-        ## prior), NA or all-zero membership row -- are untyped: they are left
-        ## out of every table and counted in `coverage$n_no_pulse_type`.
+        # Units without a usable type (NA hard label, i.e. uncovered under an
+        # exact prior; NA or all-zero membership row) are untyped: they are left
+        # out of every table and counted in `coverage$n_no_pulse_type`.
         untyped <- is.na(hard) | rowSums(is.na(U)) > 0L | !(rowSums(U, na.rm = TRUE) > 0)
         if (any(hard[!untyped] < 1L | hard[!untyped] > K))
                 stop("Hard labels must index membership columns 1..", K, ".", call. = FALSE)
@@ -424,7 +440,7 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
 
 
 # -----------------------------------------------------------------------------*
-# Indices ----
+# 3. Indices ----
 # -----------------------------------------------------------------------------*
 
 #' Row-conditional table; all-zero rows stay zero
@@ -436,6 +452,10 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
 }
 
 #' Information-based indices of an overlap table (weights allowed)
+#'
+#' NMI uses the arithmetic mean of the two entropies, the same normalization
+#' as AMI here, so the two can be read side by side. VI splits into the two
+#' conditional entropies, which say in which direction the typologies nest.
 #' @keywords internal
 #' @noRd
 .cw_info <- function(J) {
@@ -487,6 +507,11 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
 }
 
 #' ARI and AMI from an unweighted count table
+#'
+#' The exact expected mutual information needs one hypergeometric term per
+#' feasible cell count, which grows quickly with N and the number of types.
+#' Above \code{max_terms} the asymptotic value \eqn{(K-1)(L-1)/(2N)} is used,
+#' which is accurate when N is large relative to the table.
 #' @keywords internal
 #' @noRd
 .cw_chance <- function(C, max_terms) {
@@ -523,6 +548,11 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
 }
 
 #' Per-type relations for both sides of an overlap table
+#'
+#' A type is "nested" when at least a share \code{nesting} of its mass falls
+#' in one type of the other typology, and "1:1" when that holds in both
+#' directions for the same pair. \code{n_partners} is the exponential of the
+#' entropy of the conditional row: the effective number of partner types.
 #' @keywords internal
 #' @noRd
 .cw_types <- function(J, nesting, basis) {
@@ -602,6 +632,9 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
                      external = cbind(region = g, rbind(tf$cols, tc$cols)))
         })
         by_region <- do.call(rbind, lapply(per, `[[`, "br"))
+        # Region means are weighted by how much each region contributes: unit
+        # counts for ARI and AMI (their chance correction is on counts),
+        # overlap mass for the other indices.
         wmean <- function(v, w) { ok <- !is.na(v) & w > 0
         if (!any(ok)) NA_real_ else sum(v[ok] * w[ok]) / sum(w[ok]) }
         agreement <- do.call(rbind, lapply(.CW_INDICES, function(ix) {
@@ -621,6 +654,10 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
 }
 
 #' Match rate and support by quintile of PULSE certainty
+#'
+#' Shows whether disagreement concentrates in units that pulseR itself
+#' places in transition zones. If it does, the two typologies differ mainly
+#' in where they draw boundaries, not in what they separate.
 #' @keywords internal
 #' @noRd
 .cw_by_certainty <- function(u) {
@@ -640,9 +677,10 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
 
 
 # -----------------------------------------------------------------------------*
-# All levels at once
+# 4. All levels at once ----
 # -----------------------------------------------------------------------------*
 
+#' Crosswalk every element of a named list and collect a by-level table
 #' @keywords internal
 #' @noRd
 .crosswalk_set <- function(x, external, label, units, id, weights,
@@ -672,7 +710,7 @@ crosswalk_types <- function(x, external, label, units, id = NULL, weights = NULL
 
 
 # -----------------------------------------------------------------------------*
-# Print
+# 5. Print methods ----
 # -----------------------------------------------------------------------------*
 
 #' @rdname crosswalk_types

@@ -68,7 +68,7 @@ boundary edges the sampler can reach.
 Edge counts ignore distance: a boundary moved by one unit counts as
 new edges. A slowly saturating curve with a small Jaccard distance means
 the trees keep jittering boundaries locally; a large Jaccard distance means
-they keep proposing different regionalisations.
+they keep proposing different regionalizations.
 
 Cost: one pass over the edges per tree, plus a sparse
 \eqn{M \times M} cross-product. Memory is about 12 bytes per boundary

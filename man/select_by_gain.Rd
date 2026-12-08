@@ -79,7 +79,7 @@ the selected \eqn{G} jump.
 This function only selects; it does not refit.
 Pass the result as \code{n_local_types} in a second call to
 \code{\link{get_local_types}} with all other arguments unchanged.
-The initialisation and EM are deterministic, so the refit reproduces
+The initialization and EM are deterministic, so the refit reproduces
 the scan's fit at that \eqn{G}, with the covariance model still chosen
 by weighted BIC.
 }

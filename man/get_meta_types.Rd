@@ -88,8 +88,8 @@ An object of class \code{"pulse_meta_types"}:
     \item{\code{selection}}{Per candidate: confined mass, share of
       single-region meta-types, regions per meta-type, ARI with region,
       silhouette, whether it passes, and \code{height_gap}, the jump in merge
-      height at that cut. \code{NULL} for a single value, and whether it passes.
-      \code{NULL} for a single value outside 2 to (number of local types - 1).}
+      height at that cut. \code{NULL} for a single value outside 2 to
+      (number of local types - 1).}
     \item{\code{sensitivity}}{Per threshold: chosen n_meta_types, confined mass,
       unweighted and mass-weighted ARI, silhouette. Attribute \code{stable}
       is TRUE if every threshold picks the same cut. \code{NULL} if

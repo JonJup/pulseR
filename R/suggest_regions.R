@@ -1,5 +1,5 @@
-# =========================================================================== *
-# suggest_regions.R
+# =============================================================================*
+# Suggesting the number of Level 1 regions
 #
 # Opt-in, null-calibrated suggestion for the number of Level 1 regions k.
 #
@@ -20,7 +20,12 @@
 #
 # Scales to large N with `coarse`: superpixels from one greedy SSD cut of the
 # minimum spanning tree, then the path and the null on the superpixel graph.
-# =========================================================================== *
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Exported function ----
+# -----------------------------------------------------------------------------*
 
 #' Suggest the number of Level 1 regions
 #'
@@ -39,7 +44,7 @@
 #'
 #' @section Fixed resolution:
 #' One ensemble is built at \code{regions_per_partition} (default
-#' \code{3 * max(k_range)}) and summarised once at \code{k_base} regions
+#' \code{3 * max(k_range)}) and summarized once at \code{k_base} regions
 #' (default \code{2 * max(k_range)}). Smaller \eqn{k} come from merging
 #' adjacent base regions with the smallest Ward cost
 #' \eqn{n_r n_s / (n_r + n_s) ||\bar x_r - \bar x_s||^2}, so the partitions are
@@ -63,11 +68,6 @@
 #' \code{gap_global} rule suggested about half a region too many. Read the
 #' suggestion together with a map of the path partitions: regions that form
 #' parallel bands point to a gradient.
-#' To hold a broad trend fixed, set \code{null_trend}: the projection of
-#' \code{env} on the first \code{null_trend} Moran eigenvectors (the
-#' broadest patterns) is the same in every replicate, and only the rest is
-#' randomized. This removes gradients from the test, but also part of any
-#' broad regional signal, so power falls as \code{null_trend} grows.
 #' A row permutation would destroy all spatial autocorrelation, and on data
 #' with spatially structured within-region variation it favors the largest
 #' candidate \eqn{k}. The randomization needs a dense eigendecomposition, so
@@ -291,6 +291,9 @@ suggest_regions <- function(graph,
   n_nodes <- if (is.null(coarse)) N else coarse
   
     
+  # The null rebuilds edge weights from randomized env, so it tests the fitted
+  # weights only if env reproduces them. Superpixel nulls work on region means
+  # and do not rebuild weights.
   if (B > 0L && is.null(coarse)) .check_env_reproduces_weights(graph, X)
   if (B > 0L && (1 / (B + 1)) > alpha)
     warning(sprintf(paste0("With B = %d the smallest null p-value is %.3f > alpha = %g, ",
@@ -309,7 +312,7 @@ suggest_regions <- function(graph,
                     large_n_threshold = large_n_threshold, sample_size = sample_size,
                     n_cores = n_cores)
 
-  # ---- observed path ------------------------------------------------------*
+  # --- Observed path ---------------------------------------------------------*
   stab_ks <- seq_len(k_max)
   if (is.null(coarse)) {
     if (is.null(trees)) {
@@ -345,7 +348,7 @@ suggest_regions <- function(graph,
                         "repair; raise k_base or regions_per_partition."), path$k0),
          call. = FALSE)
 
-  # ---- null paths ---------------------------------------------------------*
+  # --- Null paths ------------------------------------------------------------*
   W0 <- matrix(NA_real_, B, path$k0)
   H0 <- W0
   S0 <- matrix(NA_real_, B, k_max)
@@ -397,7 +400,7 @@ suggest_regions <- function(graph,
   }
   tick("null")
 
-  # ---- random contiguous partitions (composite) ---------------------------*
+  # --- Random contiguous partitions (composite) ------------------------------*
   rnd <- .random_calibration(graph, X, seq.int(max(2L, k_range[1]), k_max), n_random)
   tick("random")
 
@@ -428,8 +431,8 @@ suggest_regions <- function(graph,
 #' The stored paths and nulls cover \eqn{k = 1, \dots,} \code{k_base}, so any
 #' contiguous \code{k_range} with \code{max(k_range) <} \code{k_base} (and
 #' \code{max(k_range)} at most the original maximum, for the composite and
-#' stability columns) can be scored again for free. Used by the benchmark to
-#' score centred, offset and wide grids on one fit.
+#' stability columns) can be scored again for free. This lets a simulation
+#' harness score centered, offset and wide grids on one fit.
 #' @keywords internal
 #' @noRd
 .rescore_k <- function(x, k_range) {
@@ -447,9 +450,9 @@ suggest_regions <- function(graph,
   x
 }
 
-# --------------------------------------------------------------------------- *
-# Rules
-# --------------------------------------------------------------------------- *
+# -----------------------------------------------------------------------------*
+# 2. Rules ----
+# -----------------------------------------------------------------------------*
 
 .k_rules <- function(x, k_range) {
   st   <- x$settings
@@ -465,7 +468,10 @@ suggest_regions <- function(graph,
   Bn <- nrow(W0)
   sup <- data.frame(k = k_range, W = W[k_range])
 
-  # ---- gap ------------------------------------------------------------------*
+  # --- Gap -------------------------------------------------------------------*
+  # Gaps on log(W_k / W_1): W_1 is the same in every replicate (the spectral
+  # null keeps the variances), so the normalization removes nothing that
+  # differs between observed and null, and log turns ratios into differences.
   gap_pick <- function(Wn) {
     ln  <- log(Wn[, k_range, drop = FALSE] / Wn[, 1L])
     g   <- colMeans(ln) - log(W[k_range] / W[1L])
@@ -490,8 +496,10 @@ suggest_regions <- function(graph,
     k_gap <- k_gap_first <- k_gap_global <- NA_integer_
   }
 
-  # ---- merge-cost test ------------------------------------------------------*
-  # Fixed sequence k = 2, 3, ...: accept k while p_k <= alpha.
+  # --- Merge-cost test -------------------------------------------------------*
+  # Fixed sequence k = 2, 3, ...: accept k while p_k <= alpha. Testing in a
+  # fixed order and stopping at the first failure controls the family-wise
+  # error without a multiplicity correction.
   k_seq <- seq.int(2L, max(k_range))
   if (Bn >= 1L) {
     hp <- vapply(k_seq, function(k) (1 + sum(H0[, k] >= h[k])) / (Bn + 1), numeric(1))
@@ -511,10 +519,12 @@ suggest_regions <- function(graph,
   }
   sup$merge_cost <- h[k_range]
 
-  # ---- slope heuristic ------------------------------------------------------*
+  # --- Slope heuristic -------------------------------------------------------*
   sl <- .slope_heuristic(W, N)
 
-  # ---- composite (within-k calibrated CH and STAB) ---------------------------*
+  # --- Composite (within-k calibrated CH and STAB) ---------------------------*
+  # Raw CH and STAB depend on k by construction, so each is z-scored against
+  # random contiguous partitions with the same k before k values are compared.
   rnd <- x$random
   kc  <- intersect(k_range, rnd$k)
   ch_obs <- .ch_from_W(W, N)
@@ -555,7 +565,7 @@ suggest_regions <- function(graph,
     k_comp <- NA_integer_; comp_set <- integer(0)
   }
 
-  # ---- null-normalised stability -------------------------------------------*
+  # --- Null-normalized stability ---------------------------------------------*
   S0 <- x$null$stab
   S0 <- S0[stats::complete.cases(S0[, k_range[k_range > 1L], drop = FALSE]), , drop = FALSE]
   if (nrow(S0) >= 2L && any(is.finite(x$stab))) {
@@ -571,7 +581,7 @@ suggest_regions <- function(graph,
     sup$stab_null_z <- NA_real_; k_stab <- NA_integer_; stab_set <- integer(0)
   }
 
-  # ---- change between adjacent path partitions -------------------------------*
+  # --- Change between adjacent path partitions -------------------------------*
   sup$vi_next <- vapply(k_range, function(k)
     if (k + 1L <= x$path$k0) .vi_bits(.path_labels(x$path, k), .path_labels(x$path, k + 1L))
     else NA_real_, numeric(1))
@@ -640,9 +650,9 @@ suggest_regions <- function(graph,
   2 * H(as.numeric(tj)) - H(pa) - H(pb)
 }
 
-# --------------------------------------------------------------------------- *
-# Paths
-# --------------------------------------------------------------------------- *
+# -----------------------------------------------------------------------------*
+# 3. Paths ----
+# -----------------------------------------------------------------------------*
 
 #' Base consensus at k_base: salso, contiguity repair, optional refinement.
 #' @keywords internal
@@ -657,13 +667,14 @@ suggest_regions <- function(graph,
   hard <- .enforce_contiguity(graph, fit$labels, st$Pi)
   hard <- match(hard, sort(unique(hard)))
   if (refine) {
+    # min_size is lowered when k_base regions of that size would not fit.
     ms <- max(1L, min(as.integer(min_size), nrow(X) %/% max(hard)))
     hard <- .refine_regions(hard, graph, X, min_size = ms)$z
   }
   match(hard, sort(unique(hard)))
 }
 
-#' Region statistics of a unit labelling, then the Ward path.
+#' Region statistics of a unit labeling, then the Ward path.
 #' @keywords internal
 #' @noRd
 .unit_path <- function(lab, graph, X) {
@@ -776,6 +787,11 @@ suggest_regions <- function(graph,
 }
 
 #' Superpixels: near-greedy SSD cut of the minimum spanning tree.
+#'
+#' weight_exponent = 50 makes the exponential race almost always pick the
+#' edge with the largest Ward gain, so superpixels are close to a greedy
+#' Ward split and nearly reproducible. They only need to be fine and
+#' homogeneous; the path above them decides the regions.
 #' @keywords internal
 #' @noRd
 .superpixels <- function(graph, X, n_sp, min_size = 5L) {
@@ -786,10 +802,11 @@ suggest_regions <- function(graph,
                 min_size = ms)$labels
 }
 
-# --------------------------------------------------------------------------- *
-# Nulls
-# --------------------------------------------------------------------------- *
+# -----------------------------------------------------------------------------*
+# 4. Nulls ----
+# -----------------------------------------------------------------------------*
 
+# Stops unless Euclidean distances on X reproduce the edge weights.
 .check_env_reproduces_weights <- function(graph, X) {
   r <- suppressWarnings(stats::cor(.edge_weights_from_env(graph, X),
                                    igraph::E(graph)$weight))
@@ -802,6 +819,7 @@ suggest_regions <- function(graph,
   invisible(r)
 }
 
+# Dense binary adjacency of the units, for the Moran basis.
 .unit_adjacency <- function(graph) {
   A <- as.matrix(igraph::as_adjacency_matrix(graph, sparse = TRUE, attr = NULL))
   A[A > 0] <- 1
@@ -809,6 +827,7 @@ suggest_regions <- function(graph,
   A
 }
 
+# Dense binary adjacency of regions (superpixels) from their adjacent pairs.
 .region_adjacency_matrix <- function(region) {
   k <- length(region$n)
   A <- matrix(0, k, k)
@@ -830,9 +849,10 @@ suggest_regions <- function(graph,
   e$vectors[, -1L, drop = FALSE]
 }
 
-#' Spectral randomisation: random signs on the Moran coefficients, the same
+#' Spectral randomization: random signs on the Moran coefficients, the same
 #' sign for every column. Keeps column means, variances, covariances and
-#' Moran's I exactly.
+#' Moran's I exactly. Independent signs per column would keep each column's
+#' spatial structure but destroy the covariances between columns.
 #' @keywords internal
 #' @noRd
 .spectral_randomise <- function(X, U) {
@@ -843,12 +863,16 @@ suggest_regions <- function(graph,
   U %*% (s * Cf) + rep(mu, each = nrow(X))
 }
 
-# --------------------------------------------------------------------------- *
-# Random contiguous partitions (composite calibration)
-# --------------------------------------------------------------------------- *
+# -----------------------------------------------------------------------------*
+# 5. Random contiguous partitions (composite calibration) ----
+# -----------------------------------------------------------------------------*
 
 #' Graph Voronoi partition of k random seeds by synchronous multi-source BFS.
 #' Every region is a subtree of the BFS forest, so it is contiguous.
+#'
+#' The reference for the composite rule: on autocorrelated data any
+#' contiguous partition beats a random labeling, so CH is calibrated against
+#' contiguity itself, not against white noise.
 #' @keywords internal
 #' @noRd
 .random_contiguous <- function(adj, k) {
@@ -872,6 +896,8 @@ suggest_regions <- function(graph,
   lab
 }
 
+# CH of n_random random contiguous partitions per k, and the ARI between
+# pairs of them (the stability of a partition that carries no signal).
 .random_calibration <- function(graph, X, ks, n_random) {
   if (n_random < 2L || !length(ks))
     return(list(k = integer(0), ch = matrix(NA_real_, 0, 0), ari = matrix(NA_real_, 0, 0)))
@@ -887,9 +913,9 @@ suggest_regions <- function(graph,
   list(k = as.integer(ks), ch = ch, ari = ari)
 }
 
-# --------------------------------------------------------------------------- *
-# Print
-# --------------------------------------------------------------------------- *
+# -----------------------------------------------------------------------------*
+# 6. Print method ----
+# -----------------------------------------------------------------------------*
 
 #' @rdname suggest_regions
 #' @param x A \code{"pulse_k_suggestion"} object.

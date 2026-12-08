@@ -20,7 +20,7 @@ as_mosaic_input(
 \describe{
   \item{\code{"pulse_meta_types"}}{Cross-region meta-types. The usual input
     once merging is in play: meta-types recur across regions, so
-    neighbourhoods in different regions can share classes.}
+    neighborhoods in different regions can share classes.}
   \item{\code{"pulse_local_types"}}{Region-nested local types. Note that a
     local type determines its region, so signatures built on these encode
     region identity and the mosaic level will tend to recover the region
@@ -31,7 +31,7 @@ as_mosaic_input(
 
 \item{use}{\code{"memberships"} (default; rows sum to one),
 \code{"cohesion"} (the fit's co-association cohesion, level 1 only) or
-\code{"weighted"} (the un-normalised \eqn{z \cdot w} of a local-type fit).}
+\code{"weighted"} (the un-normalized \eqn{z \cdot w} of a local-type fit).}
 
 \item{level}{\code{"as_is"} (default) or \code{"region"}. For local types,
 \code{"region"} sums each region's local-type columns back into one column.
@@ -41,10 +41,10 @@ which have no single parent region.}
 
 \item{normalise}{Logical. Rescale rows to sum to one. The signature is
 bilinear in \eqn{P}, so rows that do not sum to one mean a polygon
-contributes proportionally less mass to its neighbours' signatures —
-defensible as an uncertainty weighting, but a modelling choice rather than
-a neutral one, and it interacts with the distance kernel. Default
-\code{FALSE} (leave the matrix as it came).}
+contributes proportionally less mass to its neighbors' signatures. That
+is defensible as an uncertainty weighting, but it is a modeling choice
+rather than a neutral one, and it interacts with the distance kernel.
+Default \code{FALSE} (leave the matrix as it came).}
 
 \item{drop_empty}{Drop classes with no mass anywhere. They contribute only
 zero bins and inflate the signature dimension. Default \code{TRUE}.}

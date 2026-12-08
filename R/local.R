@@ -1,5 +1,15 @@
+# =============================================================================*
+# Level 2: local types within regions (weighted Gaussian mixtures)
+#
+# One membership-weighted Gaussian mixture per Level 1 region. A unit's
+# membership in local type k of region r is (region membership) x
+# (within-region type probability), so local types refine regions and never
+# move units between them.
+# =============================================================================*
+
+
 # -----------------------------------------------------------------------------*
-# Helpers ----
+# 1. Helpers ----
 # -----------------------------------------------------------------------------*
 
 #' First non-NULL argument.
@@ -105,6 +115,10 @@
 #' Level 1 hard region per unit: the regions object's own labels when present
 #' (post contiguity repair), else the row argmax of the weight matrix.
 #'
+#' The stored labels are preferred because contiguity repair and boundary
+#' refinement can leave a unit in a region that is not its argmax of Pi. The
+#' crisp local type must nest inside the region shown on the Level 1 map.
+#'
 #' NA is kept for units with no region weight above `weight_eps`: the
 #' uncovered units of a `prior_strength = Inf` fit. An NA label on a unit
 #' that does have region weight is an error.
@@ -205,13 +219,18 @@
 #' @param model mclust model name.
 #' @param G Number of components.
 #' @return \code{prior} with \code{scale} set.
+#' @details This is the per-region regularization used when
+#'   \code{drop_constant = FALSE}. Dropping a predictor that is constant in
+#'   one region would remove it from every region, including those where it
+#'   separates types. Borrowing the prior scale from all units keeps it, at
+#'   the cost of a prior that is weakly informative in the affected region.
 #' @keywords internal
 #' @noRd
 .global_scale_prior <- function(prior, V, model, G) {
         if (!is.null(prior$scale)) return(prior)
         d <- ncol(V)
-        ## EXPR named: the first case label `E` would otherwise partially
-        ## match switch()'s EXPR argument (R CMD check NOTE).
+        # EXPR named: the first case label `E` would otherwise partially
+        # match switch()'s EXPR argument (R CMD check NOTE).
         prior$scale <- switch(EXPR = model,
                               E = , V = V[1, 1] / G^2,
                               EII = , VII = , EEI = , EVI = , VEI = , VVI = (1 / G)^(2 / d) * sum(diag(V)) / d,
@@ -243,7 +262,7 @@ print.pulse_local_types <- function(x, ...) {
         invisible(x)
 }
 # -----------------------------------------------------------------------------*
-# Main function ---- 
+# 2. Local types ----
 # -----------------------------------------------------------------------------*
 
 #' Local Types within Regions via Weighted Gaussian Mixture Models
@@ -254,12 +273,14 @@ print.pulse_local_types <- function(x, ...) {
 #' matrix.
 #'
 #' @details
-#' For region \eqn{r}, every unit carries a weight \eqn{w_{ir}} — its membership
+#' For region \eqn{r}, every unit carries a weight \eqn{w_{ir}}: its membership
 #' in (or cohesion for) that region. Units with \eqn{w_{ir} \ge}
 #' \code{cutoff} form the region's \emph{core} and provide the model-based
-#' hierarchical initialisation (\code{\link[mclust]{hc}} +
+#' hierarchical initialization (\code{\link[mclust]{hc}} +
 #' \code{\link[mclust]{hclass}}); every other unit starts from a flat
-#' \eqn{1/G} row. The EM step (\code{\link[mclust]{me.weighted}}) then runs on
+#' \eqn{1/G} row. The core is used for the start because boundary units mix
+#' two regions and would blur the initial partition; EM then lets them in with
+#' their weights. The EM step (\code{\link[mclust]{me.weighted}}) then runs on
 #' all units with \eqn{w_{ir} >} \code{weight_eps}, weighted by \eqn{w_{ir}},
 #' so a unit informs a region's mixture in proportion to how much it belongs
 #' to that region.
@@ -274,7 +295,8 @@ print.pulse_local_types <- function(x, ...) {
 #' The hierarchical initialization uses \code{"VVV"} when a region's core has
 #' more units than predictors and \code{"EII"} otherwise. It is computed once
 #' per region and shared by every candidate model, so all candidates start
-#' from the same partition.
+#' from the same partition and BIC differences reflect the model, not the
+#' start.
 #'
 #' The membership of local type \eqn{k} of region \eqn{r} is \eqn{w_{ir} z_{irk}}:
 #' Level 1 region membership × within-region type probability. These products
@@ -307,7 +329,7 @@ print.pulse_local_types <- function(x, ...) {
 #' @param regions A \code{"pulse_regions"} object from \code{\link{get_regions}},
 #'   a \code{"pulse_regions_tuning"} object from \code{\link{tune_regions}}, or a bare
 #'   N x k numeric weight matrix.
-#' @param variables: \code{NULL} (default) uses every numeric column of 
+#' @param variables \code{NULL} (default) uses every numeric column of 
 #'   \code{env} except an \code{ID}/\code{id} column, columns in 
 #'   \code{non_value_cols}, and columns whose names start with \code{true_} 
 #'   (dropped with a message).
@@ -335,12 +357,12 @@ print.pulse_local_types <- function(x, ...) {
 #' @param model_name Character vector of candidate \pkg{mclust} covariance
 #'   models, compared by weighted BIC within each region. Default
 #'   \code{c("VVV", "EEE", "VVI", "VII")}: full, shared full, diagonal,
-#'   spherical. Pass \code{"VVV"} to reproduce the single-family behaviour of
+#'   spherical. Pass \code{"VVV"} to reproduce the single-family behavior of
 #'   earlier versions. \code{"EEI"} and \code{"EII"} are valid but excluded
 #'   by default: weighted EM for equal-volume models can need ~40x more
 #'   iterations than \code{"VVV"}. With a single predictor the names are
 #'   mapped to \code{"E"}/\code{"V"}.
-#' @param scale Logical. Standardise every predictor over all units before
+#' @param scale Logical. Standardize every predictor over all units before
 #'   fitting (default \code{TRUE}), so results do not depend on predictor
 #'   units. With \code{FALSE}, models whose fit depends on units
 #'   (\code{"VVI"}, \code{"VII"} and the other diagonal or spherical
@@ -359,14 +381,14 @@ print.pulse_local_types <- function(x, ...) {
 #'   the affected regions with the \pkg{mclust} default prior whose
 #'   \code{scale} is computed from the covariance of all units instead of the
 #'   region's own units. \code{TRUE} drops it from \emph{all} regions (the
-#'   behaviour of earlier versions), with a warning. Dropping is also used, with
+#'   behavior of earlier versions), with a warning. Dropping is also used, with
 #'   a warning, when \code{prior} is \code{NULL} or not the default prior.
 #'   Predictors constant across all units are always dropped, with a warning.
 #' @param weight_eps Numeric. Units with weight at or below this are excluded
 #'   from a region's fit. Default 1e-6.
 #' @param prior Prior passed to \code{\link[mclust]{me.weighted}}. Default
-#'   \code{mclust::priorControl()}; \code{NULL} disables regularisation (and
-#'   forces \code{drop_constant = TRUE} behaviour, see above).
+#'   \code{mclust::priorControl()}; \code{NULL} disables regularization (and
+#'   forces \code{drop_constant = TRUE} behavior, see above).
 #' @param keep_models Logical. Return the selected fits (with the large
 #'   \code{$z} slot stripped). Default \code{TRUE}.
 #' @param verbose Logical. Report progress. Default \code{FALSE}.
@@ -374,7 +396,7 @@ print.pulse_local_types <- function(x, ...) {
 #' @return An object of class \code{"pulse_local_types"}: a list with
 #'   \describe{
 #'     \item{\code{memberships}}{N x sum(G_r) matrix, rows sum to 1.}
-#'     \item{\code{weighted}}{The same matrix before row-normalisation.}
+#'     \item{\code{weighted}}{The same matrix before row normalization.}
 #'     \item{\code{hard_labels}}{Integer vector: column of the most probable
 #'       local type within the unit's Level 1 hard region
 #'       (\code{region_labels}), so \code{key$region[hard_labels] == region_labels}.
@@ -393,7 +415,7 @@ print.pulse_local_types <- function(x, ...) {
 #'       weighted BIC over covariance models for each G; \code{NA} where G was 
 #'       not a candidate for that region.}
 #'     \item{\code{BIC_by_model}}{G x model x region array of weighted BIC
-#'       values; \code{NA} where a candidate was in feasible or failed.}
+#'       values; \code{NA} where a candidate was infeasible or failed.}
 #'     \item{\code{model_names}}{Selected covariance model per region.}
 #'     \item{\code{models}}{Selected fits, or \code{NULL}.}
 #'     \item{\code{constant}}{Logical predictor x region matrix: \code{TRUE}
@@ -450,15 +472,15 @@ get_local_types <- function(env,
         hc_max_units <- as.integer(hc_max_units)
         
         
-        ## ---- 0. Input validation -------------------------------------------*
+        # --- 0. Input validation ---------------------------------------------*
         if (!is.data.frame(env))
                 stop("`env` must be a data.frame or sf object.", call. = FALSE)
         if (inherits(env, "sf")) env <- sf::st_drop_geometry(env)
         if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose))
                 stop("`verbose` must be a single TRUE/FALSE value.", call. = FALSE)
-        ## n_local_types: one shared candidate vector, or a list with one
-        ## candidate vector per region (length-1 element = fixed G). The list
-        ## length is checked against the region count in step 1.
+        # n_local_types: one shared candidate vector, or a list with one
+        # candidate vector per region (length-1 element = fixed G). The list
+        # length is checked against the region count in step 1.
         .check_G <- function(g, what) {
                 if (!is.numeric(g) || !length(g) || anyNA(g) ||
                     any(g < 1) || any(g != round(g)))
@@ -479,8 +501,8 @@ get_local_types <- function(env,
         
         if (!is.null(variables) && !is.character(variables))
                 stop("`variables` must be a character vector or NULL.", call. = FALSE)
-        ## The core must be a subset of the fitted set, or `match(core, act)`
-        ## below produces NA row indices.
+        # The core must be a subset of the fitted set, or `match(core, act)`
+        # below produces NA row indices.
         if (!is.numeric(cutoff) || length(cutoff) != 1L || is.na(cutoff) ||
             cutoff <= 0 || cutoff > 1)
                 stop("`cutoff` must be a single number in (0, 1].", call. = FALSE)
@@ -493,7 +515,7 @@ get_local_types <- function(env,
                      call. = FALSE)
         model_name <- unique(model_name)
         
-        ## ---- 1. Region weights ---------------------------------------------*
+        # --- 1. Region weights -----------------------------------------------*
         W         <- .region_weights(regions, weights)
         n_regions <- ncol(W)
         N         <- nrow(W)
@@ -508,9 +530,9 @@ get_local_types <- function(env,
                 n_local_types
         } else rep(list(n_local_types), n_regions)
         G_all <- sort(unique(unlist(G_list)))
-        ## ---- 2. Predictors --------------------------------------------------*
+        # --- 2. Predictors ---------------------------------------------------*
         
-        ## Default: all numeric columns except the identifiers.
+        # Default: all numeric columns except the identifiers.
         if (is.null(variables)) {
                 id_auto <- .id_col(env)
                 if (!is.na(id_auto) && !id_auto %in% non_value_cols) {
@@ -537,7 +559,7 @@ get_local_types <- function(env,
         
         Xdata <- env[, variables, drop = FALSE]
         
-        ## vapply() over columns: apply() would coerce the frame to one matrix.
+        # vapply() over columns: apply() would coerce the frame to one matrix.
         non_num <- !vapply(Xdata, is.numeric, logical(1))
         if (any(non_num))
                 stop(sprintf("Predictor(s) %s is/are non-numeric.",
@@ -547,12 +569,12 @@ get_local_types <- function(env,
                 stop(sprintf("Missing values in predictor(s) %s; mclust requires complete cases.",
                              paste(bad, collapse = ", ")), call. = FALSE)
         }
-        ## OPT: one coercion to a numeric matrix; every downstream subset is then a
-        ## cheap matrix slice rather than a data-frame subset.
+        # One coercion to a numeric matrix; every downstream subset is then a
+        # cheap matrix slice rather than a data-frame subset.
         Xdata <- as.matrix(Xdata)
         storage.mode(Xdata) <- "double"
         
-        ## ---- 3. Cores, active sets, constant predictors ---------------------*
+        # --- 3. Cores, active sets, constant predictors ----------------------*
         re   <- seq_len(n_regions)
         act  <- lapply(re, function(r) which(W[, r] > weight_eps))
         core <- lapply(re, function(r) which(W[, r] >= cutoff))
@@ -575,7 +597,7 @@ get_local_types <- function(env,
                                 "region_labels and certainty."), n_nolab),
                         call. = FALSE)
         
-        ## A predictor constant across all units carries no information.
+        # A predictor constant across all units carries no information.
         glob_const <- !(.col_var(Xdata, seq_len(N)) > 0)
         if (any(glob_const)) {
                 warning("Dropping predictor(s) constant across all units: ",
@@ -585,7 +607,7 @@ get_local_types <- function(env,
                         stop("Every predictor is constant across all units.", call. = FALSE)
         }
         
-        ## Predictor x region: constant within the region's core or active set.
+        # Predictor x region: constant within the region's core or active set.
         const <- matrix(vapply(re, function(r)
                 !(.col_var(Xdata, core[[r]]) > 0) | !(.col_var(Xdata, act[[r]]) > 0),
                 logical(ncol(Xdata))),
@@ -616,7 +638,8 @@ get_local_types <- function(env,
                 }
         }
         variables <- colnames(Xdata)
-        ## One coordinate system for all regions, so meta-type distances compare like with like.
+        # One coordinate system for all regions, so meta-type distances compare like with like.
+        # Scaling per region would make "warm" mean different things in different regions.
         scaling <- NULL
         if (scale) {
                 scaling <- list(center = colMeans(Xdata),
@@ -625,7 +648,9 @@ get_local_types <- function(env,
         }
         V_all <- stats::cov(Xdata)
         d     <- ncol(Xdata)
-        ## mclust's default prior shrinks diagonal/spherical variances toward one scalar.
+        # mclust's default prior shrinks diagonal/spherical variances toward one scalar.
+        # On unscaled predictors that scalar mixes units (degrees, mm, m), so the
+        # shrinkage would depend on the units the data happen to be stored in.
         unit_dep <- c("EII", "VII", "EEI", "VEI", "EVI", "VVI")
         if (!scale && d > 1L && any(model_name %in% unit_dep)) {
                 drop_m <- intersect(model_name, unit_dep)
@@ -638,12 +663,11 @@ get_local_types <- function(env,
         }
         models <- .resolve_model_names(model_name, d)
         
-        ## ---- 4. Per-region fitting -----------------------------------------*
-        ## OPT: the old code looped G on the outside and regions on the inside, so it
-        ## held one full-N z matrix PER REGION simultaneously and refitted every
-        ## region on all N rows for every candidate G. Here the region is the outer
-        ## loop: the hc initialisation is computed once per region, the fit runs on
-        ## the active rows only, and just the incumbent-best z is retained.
+        # --- 4. Per-region fitting -------------------------------------------*
+        # The region is the outer loop: the hc initialization is computed once per
+        # region, the fit runs on the active rows only, and only the best z so far
+        # is kept. With G on the outside, one full-N z matrix per region would be
+        # held at once and every region refitted on all N rows for every G.
         BIC_all <- array(NA_real_,
                          dim = c(length(G_all), length(models), n_regions),
                          dimnames = list(G = as.character(G_all), model = models,
@@ -655,11 +679,11 @@ get_local_types <- function(env,
                 c_r  <- core[[r]]
                 w_r  <- W[a_r, r]
                 X_r  <- Xdata[a_r, , drop = FALSE]
-                ## core is a subset of act because cutoff > weight_eps (checked above).
-                ## hc() is quadratic in memory and roughly cubic in time, so it
-                ## runs on at most `hc_max_units` core units, evenly spaced in
-                ## unit order (deterministic, no RNG). Core units outside the
-                ## subset start from a flat 1/G row, like non-core units.
+                # core is a subset of act because cutoff > weight_eps (checked above).
+                # hc() is quadratic in memory and roughly cubic in time, so it
+                # runs on at most `hc_max_units` core units, evenly spaced in
+                # unit order (deterministic, no RNG). Core units outside the
+                # subset start from a flat 1/G row, like non-core units.
                 h_r <- if (length(c_r) > hc_max_units)
                         c_r[unique(round(seq(1, length(c_r), length.out = hc_max_units)))]
                 else c_r
@@ -669,7 +693,7 @@ get_local_types <- function(env,
                         function(m, G) .global_scale_prior(prior, V_all, m, G)
                 else function(m, G) prior
                 
-                ## Candidates a region can actually support.
+                # Candidates a region can actually support.
                 G_req <- G_list[[r]]
                 G_r   <- G_req[G_req <= length(c_r) - 1L]
                 if (!length(G_r))
@@ -683,9 +707,9 @@ get_local_types <- function(env,
                                         r, paste(setdiff(G_req, G_r), collapse = ", "),
                                         length(c_r)), call. = FALSE)
                 
-                ## Initialisation: full-covariance hc needs more core units than
-                ## predictors; below that, spherical hc is always defined. One hc
-                ## per region, shared by every candidate model.
+                # Initialization: full-covariance hc needs more core units than
+                # predictors; below that, spherical hc is always defined. One hc
+                # per region, shared by every candidate model.
                 hc_model <- if (length(h_r) > d) "VVV" else "EII"
                 hcf <- tryCatch(mclust::hc(Xdata[h_r, , drop = FALSE],
                                            modelName = hc_model, use = hc_use),
@@ -712,9 +736,9 @@ get_local_types <- function(env,
                         z0[h_in_a, ] <- mclust::unmap(cls[, j], groups = seq_len(G))
                         
                         for (m in models) {
-                                ## Feasibility: BIC is meaningless with more parameters
-                                ## than effective observations. This is the fallback
-                                ## that lets small regions use simpler covariances.
+                                # Feasibility: BIC is meaningless with more parameters
+                                # than effective observations. This is the fallback
+                                # that lets small regions use simpler covariances.
                                 npar <- mclust::nMclustParams(modelName = m, d = d, G = G)
                                 if (npar >= n_eff) next
                                 
@@ -730,8 +754,8 @@ get_local_types <- function(env,
                                                      m, d, G, n_eff)
                                 BIC_all[as.character(G), m, r] <- bic
                                 
-                                ## Keep only the incumbent's identity; its z is
-                                ## recovered by one refit below.
+                                # Keep only the incumbent's identity; its z is
+                                # recovered by one refit below.
                                 if (is.finite(bic) &&
                                     (is.null(best[[r]]) || bic > best[[r]]$bic))
                                         best[[r]] <- list(bic = bic, G = G, j = j, model = m,
@@ -758,8 +782,8 @@ get_local_types <- function(env,
                                              mclust::nMclustParams(m, d, min(G_r)), numeric(1)))),
                              call. = FALSE)
                 
-                ## Refit the winner once to recover its z without storing every
-                ## candidate's z: O(1) rather than O(|G| x |models|) z matrices.
+                # Refit the winner once to recover its z without storing every
+                # candidate's z: O(1) rather than O(|G| x |models|) z matrices.
                 G  <- best[[r]]$G
                 z0 <- matrix(1 / G, nrow = length(a_r), ncol = G)
                 z0[h_in_a, ] <- mclust::unmap(cls[, best[[r]]$j], groups = seq_len(G))
@@ -771,13 +795,13 @@ get_local_types <- function(env,
                 best[[r]]$fit   <- fit
         }
         
-        ## G x region summary (best over models), so existing BIC plots still work.
+        # G x region summary (best over models), so existing BIC plots still work.
         BIC <- apply(BIC_all, c(1L, 3L), function(v)
                 if (all(is.na(v))) NA_real_ else max(v, na.rm = TRUE))
         BIC <- matrix(BIC, nrow = length(G_all),
                       dimnames = list(as.character(G_all), paste0("Region", re)))
         
-        ## ---- 5. Assemble ----------------------------------------------------*
+        # --- 5. Assemble -----------------------------------------------------*
         Gs     <- vapply(best, function(b) b$G, integer(1))
         offset <- c(0L, cumsum(Gs))
         total  <- offset[length(offset)]
@@ -799,12 +823,14 @@ get_local_types <- function(env,
         rs <- rowSums(Zw)
         U  <- Zw / pmax(rs, .Machine$double.eps)
         
-        ## Crisp local type = argmax of z inside the unit's Level 1 hard region.
-        ## Within a region block Zw = z * w with w constant per row, so the
-        ## block argmax equals argmax(z). A global max.col(U) could pick a type
-        ## from a region the unit does not belong to.
-        ## Units without a Level 1 region (NA in reg_hard) keep NA here, so
-        ## certainty and certainty_raw are NA for them too.
+        # Row normalization of Zw gives memberships over all local types of all
+        # regions. This is what the mosaic level and the meta-types consume.
+        # Crisp local type = argmax of z inside the unit's Level 1 hard region.
+        # Within a region block Zw = z * w with w constant per row, so the
+        # block argmax equals argmax(z). A global max.col(U) could pick a type
+        # from a region the unit does not belong to.
+        # Units without a Level 1 region (NA in reg_hard) keep NA here, so
+        # certainty and certainty_raw are NA for them too.
         hard     <- rep(NA_integer_, N)
         no_block <- integer(0)
         for (r in re) {
@@ -848,6 +874,10 @@ get_local_types <- function(env,
         )
         structure(out, class = "pulse_local_types")
 }
+# -----------------------------------------------------------------------------*
+# 3. Choosing the number of local types ----
+# -----------------------------------------------------------------------------*
+
 #' Choose the number of local types by share of BIC gain
 #'
 #' Picks, for each region, the smallest number of local types whose
@@ -899,7 +929,7 @@ get_local_types <- function(env,
 #' This function only selects; it does not refit.
 #' Pass the result as \code{n_local_types} in a second call to
 #' \code{\link{get_local_types}} with all other arguments unchanged.
-#' The initialisation and EM are deterministic, so the refit reproduces
+#' The initialization and EM are deterministic, so the refit reproduces
 #' the scan's fit at that \eqn{G}, with the covariance model still chosen
 #' by weighted BIC.
 #'
@@ -970,6 +1000,8 @@ select_by_gain <- function(x, tau = 0.9) {
                 first[r] <- Gs[ok][1]
                 b0   <- B[ok, r][1]
                 span <- max(B[ok, r]) - b0
+                # A flat curve has no gain to share out. Every candidate gets
+                # share 1, so the smallest fitted G is selected.
                 gain[ok, r] <- if (span > 0) (B[ok, r] - b0) / span else 1
         }
         if (any(first > 1L))

@@ -9,7 +9,7 @@ get_reachability(graph, k_order)
 \arguments{
 \item{graph}{An \code{igraph} object.}
 
-\item{k_order}{Integer \eqn{\ge 1}, neighbourhood order.}
+\item{k_order}{Integer \eqn{\ge 1}, neighborhood order.}
 }
 \value{
 Sparse binary symmetric \code{CsparseMatrix}: the non-zero pattern of
@@ -17,4 +17,11 @@ Sparse binary symmetric \code{CsparseMatrix}: the non-zero pattern of
 }
 \description{
 k-order reachability matrix
+}
+\details{
+The pattern of \eqn{(A + I)^k} marks every unit within \eqn{k}
+  graph steps, the focal unit included. Graph steps rather than a distance
+  buffer keep neighborhoods on the same adjacency that defines regions, so
+  a neighborhood never jumps across a gap that the network does not
+  bridge.
 }

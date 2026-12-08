@@ -1,5 +1,10 @@
 # =============================================================================*
-# pulseR — LEVEL 3: mosaic types from fuzzy co-occurrence signatures
+# Level 3: mosaic types from fuzzy co-occurrence signatures
+#
+# A unit's signature is the distribution of class pairs on the edges of its
+# k-order neighborhood, with each edge weighted by the memberships of its two
+# endpoints. Mosaic types are clusters of signatures: a Dirichlet-multinomial
+# mixture by default, fuzzy PAM on a signature distance as the alternative.
 # =============================================================================*
 
 
@@ -17,7 +22,7 @@
 #'   \describe{
 #'     \item{\code{"pulse_meta_types"}}{Cross-region meta-types. The usual input
 #'       once merging is in play: meta-types recur across regions, so
-#'       neighbourhoods in different regions can share classes.}
+#'       neighborhoods in different regions can share classes.}
 #'     \item{\code{"pulse_local_types"}}{Region-nested local types. Note that a
 #'       local type determines its region, so signatures built on these encode
 #'       region identity and the mosaic level will tend to recover the region
@@ -27,7 +32,7 @@
 #'   }
 #' @param use \code{"memberships"} (default; rows sum to one),
 #'   \code{"cohesion"} (the fit's co-association cohesion, level 1 only) or
-#'   \code{"weighted"} (the un-normalised \eqn{z \cdot w} of a local-type fit).
+#'   \code{"weighted"} (the un-normalized \eqn{z \cdot w} of a local-type fit).
 #' @param level \code{"as_is"} (default) or \code{"region"}. For local types,
 #'   \code{"region"} sums each region's local-type columns back into one column.
 #'   That aggregation is exact: local-type rows sum to one within a region, so
@@ -35,10 +40,10 @@
 #'   which have no single parent region.
 #' @param normalise Logical. Rescale rows to sum to one. The signature is
 #'   bilinear in \eqn{P}, so rows that do not sum to one mean a polygon
-#'   contributes proportionally less mass to its neighbours' signatures —
-#'   defensible as an uncertainty weighting, but a modelling choice rather than
-#'   a neutral one, and it interacts with the distance kernel. Default
-#'   \code{FALSE} (leave the matrix as it came).
+#'   contributes proportionally less mass to its neighbors' signatures. That
+#'   is defensible as an uncertainty weighting, but it is a modeling choice
+#'   rather than a neutral one, and it interacts with the distance kernel.
+#'   Default \code{FALSE} (leave the matrix as it came).
 #' @param drop_empty Drop classes with no mass anywhere. They contribute only
 #'   zero bins and inflate the signature dimension. Default \code{TRUE}.
 #' @return An object of class \code{"pulse_mosaic_input"}: a list with \code{P},
@@ -53,7 +58,7 @@ as_mosaic_input <- function(x,
         use   <- match.arg(use)
         level <- match.arg(level)
         
-        # --- meta-types ------------------------------------------------------*
+        # --- Meta-types ------------------------------------------------------*
         if (inherits(x, "pulse_meta_types")) {
                 if (level == "region")
                         stop("`level = \"region\"` is undefined for meta-types: a meta-type ",
@@ -62,15 +67,15 @@ as_mosaic_input <- function(x,
                 if (use != "memberships")
                         stop("Only `use = \"memberships\"` is defined for meta-types.",
                              call. = FALSE)
-                ## region_of stays NA on purpose. Downstream code keys the smoothing
-                ## kernel on it, and a fabricated parent region would reintroduce
-                ## exactly the nesting the merge was meant to remove.
+                # region_of stays NA on purpose. Downstream code keys the smoothing
+                # kernel on it, and a fabricated parent region would reintroduce
+                # exactly the nesting the merge was meant to remove.
                 return(.new_mosaic_input(x$memberships, colnames(x$memberships),
                                      rep(NA_integer_, ncol(x$memberships)), "meta",
                                      normalise, drop_empty))
         }
         
-        # --- local types -----------------------------------------------------*
+        # --- Local types -----------------------------------------------------*
         if (inherits(x, "pulse_local_types")) {
                 P <- switch(use,
                             memberships = x$memberships,
@@ -82,8 +87,8 @@ as_mosaic_input <- function(x,
                 reg <- as.integer(x$key$region)
                 
                 if (level == "region") {
-                        ## Numeric factor levels: split() on an integer vector would
-                        ## group by as.character() and put region 10 before region 2.
+                        # Numeric factor levels: split() on an integer vector would
+                        # group by as.character() and put region 10 before region 2.
                         lv  <- sort(unique(reg))
                         idx <- split(seq_len(ncol(P)), factor(reg, levels = lv))
                         P   <- vapply(idx, function(j) rowSums(P[, j, drop = FALSE]),
@@ -94,7 +99,7 @@ as_mosaic_input <- function(x,
                 return(.new_mosaic_input(P, lb, reg, "local", normalise, drop_empty))
         }
         
-        # --- regions ---------------------------------------------------------*
+        # --- Regions ---------------------------------------------------------*
         if (inherits(x, "pulse_regions") || inherits(x, "pulse_regions_tuning")) {
                 src <- if (inherits(x, "pulse_regions_tuning")) x$best_result else x
                 if (is.null(src))
@@ -110,7 +115,7 @@ as_mosaic_input <- function(x,
                                      seq_len(ncol(P)), "region", normalise, drop_empty))
         }
         
-        # --- bare matrix -----------------------------------------------------*
+        # --- Bare matrix -----------------------------------------------------*
         if (is.matrix(x) || is.data.frame(x)) {
                 P  <- as.matrix(x)
                 lb <- colnames(P)
@@ -124,17 +129,21 @@ as_mosaic_input <- function(x,
 }
 
 
-
 # -----------------------------------------------------------------------------*
-# 2. Reachability and neighbourhood weights
+# 2. Reachability and neighborhood weights ----
 # -----------------------------------------------------------------------------*
 
 #' k-order reachability matrix
 #'
 #' @param graph An \code{igraph} object.
-#' @param k_order Integer \eqn{\ge 1}, neighbourhood order.
+#' @param k_order Integer \eqn{\ge 1}, neighborhood order.
 #' @return Sparse binary symmetric \code{CsparseMatrix}: the non-zero pattern of
 #'   \eqn{(A + I)^k}.
+#' @details The pattern of \eqn{(A + I)^k} marks every unit within \eqn{k}
+#'   graph steps, the focal unit included. Graph steps rather than a distance
+#'   buffer keep neighborhoods on the same adjacency that defines regions, so
+#'   a neighborhood never jumps across a gap that the network does not
+#'   bridge.
 #' @importFrom igraph as_adjacency_matrix is_igraph
 #' @importFrom Matrix Diagonal drop0
 #' @importFrom methods as
@@ -151,22 +160,24 @@ get_reachability <- function(graph, k_order) {
         if (k > 1L) for (step in seq_len(k - 1L)) Rk <- Rk %*% AI
         
         Rk <- methods::as(Matrix::drop0(Rk), "CsparseMatrix")
+        # Only the pattern matters; the entries of (A + I)^k count paths, which
+        # would weight central units by how many routes lead to them.
         Rk@x <- rep.int(1, length(Rk@x))
         Rk
 }
 
-#' Kernel weights on the stored neighbourhood pattern
+#' Kernel weights on the stored neighborhood pattern
 #'
 #' Returns a sparse matrix with the pattern of \code{Rk} whose entry
-#' \eqn{(u, f)} is the kernel weight of neighbour \eqn{u} for focal \eqn{f}.
+#' \eqn{(u, f)} is the kernel weight of neighbor \eqn{u} for focal \eqn{f}.
 #'
 #' @param Rk Reachability matrix from \code{\link{get_reachability}}.
 #' @param coords Numeric \eqn{n \times 2} centroid matrix.
 #' @param kernel \code{"none"}, \code{"gaussian"}, \code{"exponential"} or
 #'   \code{"linear"}.
-#' @param sigma Bandwidth. A positive number (map units — the interpretable
+#' @param sigma Bandwidth. A positive number (map units; the interpretable
 #'   choice), \code{"global"} for the median of all stored positive
-#'   focal-neighbour distances, or \code{"adaptive"} for a per-focal median.
+#'   focal-neighbor distances, or \code{"adaptive"} for a per-focal median.
 #' @details
 #' \strong{Prefer a fixed \code{sigma} in map units.} An adaptive per-focal
 #' bandwidth makes the spatial extent of a "landscape" vary with unit
@@ -188,7 +199,7 @@ compute_neighbourhood_weights <- function(Rk, coords,
         coords <- as.matrix(coords)
         if (nrow(coords) != n) stop("`coords` must have one row per vertex.", call. = FALSE)
         
-        ## Vectorised distances over the stored pattern (CSC: column = focal).
+        # Vectorized distances over the stored pattern (CSC: column = focal).
         row_i <- Rk@i + 1L
         col_j <- rep.int(seq_len(n), diff(Rk@p))
         dd    <- sqrt(rowSums((coords[row_i, , drop = FALSE] -
@@ -227,13 +238,13 @@ compute_neighbourhood_weights <- function(Rk, coords,
 
 
 # -----------------------------------------------------------------------------*
-# 3. Signatures — vectorised over edges
+# 3. Signatures (vectorized over edges) ----
 # -----------------------------------------------------------------------------*
 
 #' Fuzzy co-occurrence signatures for every polygon
 #'
 #' For focal \eqn{f} the signature is the upper triangle of
-#' \eqn{C^{(f)} = P_w^\top A_{N(f)} P_w}, normalised to a probability
+#' \eqn{C^{(f)} = P_w^\top A_{N(f)} P_w}, normalized to a probability
 #' distribution. Rather than looping over focals, the identity
 #' \deqn{C^{(f)} = \sum_{e \in N(f)} w_f(u_e)\,w_f(v_e)\, m_e}
 #' is used, where \eqn{m_e} is the class-pair contribution of edge \eqn{e}. The
@@ -243,7 +254,7 @@ compute_neighbourhood_weights <- function(Rk, coords,
 #' @param mosaic_input Numeric \eqn{n \times c} membership matrix, rows in graph vertex
 #'   order, or the list returned by \code{\link{as_mosaic_input}}.
 #' @param graph An \code{igraph} adjacency graph.
-#' @param k_order Neighbourhood order.
+#' @param k_order Neighborhood order.
 #' @param coords Centroid matrix; required when \code{kernel != "none"}.
 #' @param kernel,sigma See \code{\link{compute_neighbourhood_weights}}.
 #' @param drop_zero_cols Drop class pairs that never occur. Default \code{TRUE}.
@@ -253,14 +264,16 @@ compute_neighbourhood_weights <- function(Rk, coords,
 #' @param block Class-pair columns processed per sparse product. Lower it if
 #'   memory is tight. Default 64.
 #' @param digits Rounding, or \code{NULL} (default) for none. Rounding is lossy
-#'   and was only ever cosmetic.
+#'   and only cosmetic. With many classes, most bins are small, and rounding
+#'   sets them to zero: signatures lose their overlap, distances saturate and
+#'   memberships turn crisp for no reason in the data.
 #' @param exclude_bridges Drop edges flagged \code{bridge == TRUE} (set by
-#'   \code{\link{build_network}}) before building neighbourhoods, so
-#'   neighbourhoods never cross a bridge. Default \code{TRUE}. A graph without
+#'   \code{\link{build_network}}) before building neighborhoods, so
+#'   neighborhoods never cross a bridge. Default \code{TRUE}. A graph without
 #'   a \code{bridge} edge attribute is used unchanged.
 #' @param verbose Logical.
 #' @return Numeric \eqn{n \times \binom{c+1}{2}} matrix with \code{"a:b"} column
-#'   names and attribute \code{"exclude_bridges"}. Rows whose neighbourhood
+#'   names and attribute \code{"exclude_bridges"}. Rows whose neighborhood
 #'   contains no edge are \code{NA}; with \code{exclude_bridges = TRUE} this
 #'   includes units joined to the rest only by bridges.
 #' @importFrom igraph as_adjacency_matrix ends E is_igraph vcount
@@ -307,15 +320,16 @@ compute_all_signatures <- function(mosaic_input, graph, k_order,
         ne <- nrow(ep)
         if (!ne) stop("`graph` has no edges.", call. = FALSE)
         
-        ## B[e, f] = w_f(u_e) * w_f(v_e): non-zero only when BOTH endpoints are in
-        ## N(f), which is exactly the "edge lies inside the neighborhood" test.
+        # B[e, f] = w_f(u_e) * w_f(v_e): non-zero only when BOTH endpoints are in
+        # N(f), which is exactly the "edge lies inside the neighborhood" test.
         if (verbose) message("Building edge-by-focal incidence ...")
         B <- W[u, , drop = FALSE] * W[v, , drop = FALSE]   # ne x n, sparse
-        ## Kernel-weighted mean number of neighborhoods containing each edge.
-        ## Every edge enters the DMM likelihood this many times.
+        # Kernel-weighted mean number of neighborhoods containing each edge.
+        # Every edge enters the DMM likelihood this many times. Stored so that
+        # temperature = "auto" can undo the overcounting (tau = 1 / multiplicity).
         eB <- Matrix::rowSums(B)
         edge_mult <- if (any(eB > 0)) sum(eB) / sum(eB > 0) else NA_real_
-        ## Class-pair index (upper triangle, diagonal included).
+        # Class-pair index (upper triangle, diagonal included).
         pairs <- which(upper.tri(matrix(0, nc, nc), diag = TRUE), arr.ind = TRUE)
         pairs <- pairs[order(pairs[, 1], pairs[, 2]), , drop = FALSE]
         sig_len <- nrow(pairs)
@@ -327,10 +341,10 @@ compute_all_signatures <- function(mosaic_input, graph, k_order,
         for (start in seq(1L, sig_len, by = block)) {
                 cols <- start:min(sig_len, start + block - 1L)
                 a <- pairs[cols, 1]; b <- pairs[cols, 2]
-                ## Edge contribution. Off-diagonal: the two ways of assigning classes
-                ## a and b to the endpoints. Diagonal: a single p_ua p_va, which is the
-                ## "halve the diagonal" correction of the matrix form, done once here
-                ## rather than patched afterwards.
+                # Edge contribution. Off-diagonal: the two ways of assigning classes
+                # a and b to the endpoints. Diagonal: a single p_ua p_va, which is the
+                # "halve the diagonal" correction of the matrix form, done once here
+                # rather than patched afterwards.
                 M <- P[u, a, drop = FALSE] * P[v, b, drop = FALSE]
                 off <- a != b
                 if (any(off))
@@ -338,6 +352,10 @@ compute_all_signatures <- function(mosaic_input, graph, k_order,
                 signatures[, cols] <- as.matrix(Matrix::crossprod(B, M))
         }
         
+        # Normalizing makes the signature a composition: two neighborhoods with
+        # the same class-pair shares get the same signature whatever their
+        # number of edges. The totals are kept as an attribute because the DMM
+        # needs them to turn shares back into pseudo-counts.
         rs <- rowSums(signatures)
         empty <- !is.finite(rs) | rs <= 0
         signatures <- signatures / rs
@@ -389,7 +407,7 @@ print.pulse_signatures <- function(x, ...) {
 }
 
 # -----------------------------------------------------------------------------*
-# 4. Class-aware ground kernel and saturation
+# 4. Class-aware ground kernel and saturation ----
 # -----------------------------------------------------------------------------*
 
 #' Smooth signatures over a class-similarity ground metric
@@ -397,12 +415,12 @@ print.pulse_signatures <- function(x, ...) {
 #' Jensen-Shannon, Hellinger and every other bin-wise divergence treat class
 #' pairs as exchangeable labels: "type 3 beside type 4" and "type 3 beside type
 #' 40" are equally different from "type 3 beside type 3". Once the class count
-#' grows, neighbourhood signatures have almost disjoint support and every
-#' distance sits at the metric's ceiling — the partition is then noise. See
-#' \code{\link{check_signature_saturation}}.
+#' grows, neighborhood signatures have almost disjoint support and every
+#' distance sits at the metric's ceiling, so any partition of them is noise.
+#' See \code{\link{check_signature_saturation}}.
 #'
 #' Smoothing the signature over a similarity kernel on class pairs fixes this at
-#' the source and costs one matrix product. It is a linearised stand-in for an
+#' the source and costs one matrix product. It is a linearized stand-in for an
 #' optimal-transport distance with the same ground cost, without the dependency
 #' or the per-pair Sinkhorn iterations.
 #'
@@ -416,7 +434,7 @@ print.pulse_signatures <- function(x, ...) {
 #'   error: pass \code{class_similarity} instead.
 #' @param within_region Similarity between two local types of the same region.
 #'   Default 0.5.
-#' @param renormalise Renormalise rows to sum to one. Default \code{TRUE}.
+#' @param renormalise Renormalize rows to sum to one. Default \code{TRUE}.
 #' @return Smoothed signature matrix, same dimensions.
 #' @export
 smooth_signatures <- function(signatures, class_similarity = NULL, region_of = NULL,
@@ -437,7 +455,7 @@ smooth_signatures <- function(signatures, class_similarity = NULL, region_of = N
                              "as_mosaic_input()). Pass `class_similarity` instead: a ",
                              "classes x classes similarity in [0, 1] with unit diagonal.",
                              call. = FALSE)
-                ## A class without a region (NA) is similar only to itself.
+                # A class without a region (NA) is similar only to itself.
                 same <- outer(region_of, region_of, "==")
                 same[is.na(same)] <- FALSE
                 Sc <- within_region * same
@@ -453,7 +471,7 @@ smooth_signatures <- function(signatures, class_similarity = NULL, region_of = N
         }
         
         a <- pr$a; b <- pr$b
-        ## K[(a,b),(a',b')] = mean of the two ways of matching the unordered pairs.
+        # K[(a,b),(a',b')] = mean of the two ways of matching the unordered pairs.
         K <- (Sc[a, a, drop = FALSE] * Sc[b, b, drop = FALSE] +
                       Sc[a, b, drop = FALSE] * Sc[b, a, drop = FALSE]) / 2
         out <- signatures %*% K
@@ -477,7 +495,8 @@ smooth_signatures <- function(signatures, class_similarity = NULL, region_of = N
 #'
 #' The diagnostic for the failure mode above. Above roughly 0.3 the distance
 #' matrix is mostly constant and any partition of it is arbitrary; smooth the
-#' signatures, aggregate to a coarser level, or raise \code{k}.
+#' signatures, aggregate to a coarser level, or raise \code{k}. The 0.3
+#' threshold is a rule of thumb from simulations, not a derived bound.
 #'
 #' @param d A \code{dist} object.
 #' @param method The metric used, for the ceiling. See
@@ -498,7 +517,7 @@ check_signature_saturation <- function(d, method = "js", thresh = 0.95) {
 
 
 # -----------------------------------------------------------------------------*
-# 5. Distances
+# 5. Distances ----
 # -----------------------------------------------------------------------------*
 
 #' Pairwise distance between signatures
@@ -510,19 +529,19 @@ check_signature_saturation <- function(d, method = "js", thresh = 0.95) {
 #'       A proper metric, ceiling \eqn{\sqrt{\log 2}}. The default, and what the
 #'       method was published against.}
 #'     \item{\code{"hellinger"}}{\eqn{\|\sqrt p - \sqrt q\|_2/\sqrt 2}. A proper
-#'       metric with ceiling 1, behaving almost identically to \code{"js"} —
-#'       its real advantage is that it is Euclidean distance on
+#'       metric with ceiling 1, behaving almost identically to \code{"js"}.
+#'       Its advantage is that it is Euclidean distance on
 #'       \code{\link{embed_hellinger}(signatures)}, so k-means, CLARA, PCA and every
 #'       other Euclidean tool applies without an \eqn{N \times N} matrix.}
 #'     \item{\code{"tv"}}{Total variation, \eqn{\tfrac12\|p-q\|_1}.}
-#'     \item{\code{"bray"}}{Bray-Curtis. On row-normalised signatures this
+#'     \item{\code{"bray"}}{Bray-Curtis. On row-normalized signatures this
 #'       equals total variation; offered because ecologists expect it.}
 #'     \item{\code{"euclidean"}}{Plain \eqn{L_2}. Not a divergence; useful only
 #'       as a null comparison.}
 #'   }
 #' @param signatures_ref Optional reference matrix. When supplied, returns the
 #'   \eqn{N \times R} matrix of distances to those references instead of a full
-#'   \code{dist} — this is what makes out-of-sample assignment cheap.
+#'   \code{dist}. This is what makes out-of-sample assignment cheap.
 #' @return A \code{dist}, or a numeric matrix when \code{signatures_ref} is given.
 #' @importFrom stats complete.cases dist
 #' @export
@@ -539,6 +558,8 @@ compute_signature_distance <- function(signatures, method = c("js", "hellinger",
                 return(.cross_euclidean(X, R))
         }
         
+        # The eps shift keeps log() finite in the JS terms; its effect on the
+        # distances is of the order of machine precision.
         Sn <- (S + eps) / rowSums(S + eps)
         if (method %in% c("tv", "bray")) {
                 if (is.null(signatures_ref)) return(stats::dist(Sn, method = "manhattan") / 2)
@@ -546,8 +567,8 @@ compute_signature_distance <- function(signatures, method = c("js", "hellinger",
                 return(.cross_l1(Sn, Rn) / 2)
         }
         
-        ## Jensen-Shannon, computed directly (no philentropy dependency, and the
-        ## previous call rebuilt an N x N object twice over).
+        # Jensen-Shannon, computed directly: no philentropy dependency, and only
+        # one N x N object is built.
         if (is.null(signatures_ref)) {
                 # Built directly: no Euclidean dist as an attribute placeholder.
                 return(structure(.js_pairwise(Sn), Size = nrow(Sn), Labels = rownames(Sn),
@@ -617,12 +638,16 @@ embed_hellinger <- function(signatures) {
 }
 
 
-
 # -----------------------------------------------------------------------------*
-# 6. Fuzzy memberships from a medoid partition
+# 6. Fuzzy memberships from a medoid partition ----
 # -----------------------------------------------------------------------------*
 
 #' Fuzzy memberships from distances to medoids
+#'
+#' The fuzzy c-means membership \eqn{u_{ik} \propto d_{ik}^{-2/(m-1)}}. It
+#' describes where a unit lies between medoids. It is not a probability of
+#' misclassification, and no choice of \eqn{m} calibrates it to one; the DMM
+#' path gives posterior probabilities instead.
 #'
 #' @param d_to_medoids Numeric \eqn{N \times k} distance matrix.
 #' @param fuzziness Numeric \eqn{> 1}.
@@ -639,6 +664,8 @@ embed_hellinger <- function(signatures) {
                 g <- dp[!bad, , drop = FALSE]
                 U[!bad, ] <- g / rowSums(g)
         }
+        # A unit at distance 0 from a medoid (the medoid itself, or a duplicate
+        # signature) has an infinite weight; it gets a one-hot row instead.
         if (any(bad)) {
                 i <- which(bad)
                 U[cbind(i, max.col(-D[i, , drop = FALSE], ties.method = "first"))] <- 1
@@ -647,6 +674,10 @@ embed_hellinger <- function(signatures) {
 }
 
 #' Fuzzy PAM on a signature dissimilarity
+#'
+#' PAM rather than k-means because Jensen-Shannon distance is not Euclidean,
+#' and because medoids are observed signatures that can be mapped and
+#' inspected.
 #'
 #' @param d A \code{dist}.
 #' @param k Integer \eqn{\ge 2}.
@@ -678,7 +709,7 @@ embed_hellinger <- function(signatures) {
 
 
 # -----------------------------------------------------------------------------*
-# 7. Clustering
+# 7. Clustering ----
 # -----------------------------------------------------------------------------*
 
 #' Mosaic types from co-occurrence signatures
@@ -724,10 +755,10 @@ embed_hellinger <- function(signatures) {
 #'   evidence, r_ik ∝ pi_k DM(x_i | alpha_k)^tau. It acts after fitting (alpha
 #'   and pi are the untempered estimates, because tempering inside EM merges
 #'   all types below a critical tau) on memberships, scoring and, as
-#'   tau * logLik, on BIC and ICL. \code{"auto"}: tau = 1 / mean neighbourhoods per edge, which
-#'   undoes the repeated counting of edges by overlapping neighbourhoods.
+#'   tau * logLik, on BIC and ICL. \code{"auto"}: tau = 1 / mean neighborhoods per edge, which
+#'   undoes the repeated counting of edges by overlapping neighborhoods.
 #'   \code{"calibrate"}: select k at the \code{"auto"} value, then choose tau
-#'   for the selected k by minimising the expected calibration error over
+#'   for the selected k by minimizing the expected calibration error over
 #'   \code{calibration_B} maps simulated from the fitted mixture.
 #'   The simulated maps follow the fitted model, so this corrects sharpness
 #'   from parameter estimation only, not model misspecification. A number in
@@ -784,6 +815,9 @@ get_mosaic_types <- function(signatures,
                              configuration = NULL) {
         method   <- match.arg(method)
         distance <- match.arg(distance)
+        # ICL is the DMM default: it adds the assignment entropy to BIC and so
+        # prefers well-separated types, which matches the "which type, and how
+        # confidently" reading of the memberships.
         metric   <- if (missing(metric) && method == "dmm") "ICL" else match.arg(metric)
         
         if (method == "dmm" && metric %in% c("GD5", "FS", "stability"))
@@ -853,8 +887,9 @@ get_mosaic_types <- function(signatures,
                 stop(sprintf("`n_mosaic_types` must be < the number of clustered objects (%d).",
                              length(idx)), call. = FALSE)
         
-        ## DMM needs no distances to fit. Build the N x N matrix only for the
-        ## silhouette-based metrics; estimate saturation on <= 2000 rows.
+        # DMM needs no distances to fit. Build the N x N matrix only for the
+        # silhouette-based metrics; estimate saturation on <= 2000 rows, which
+        # gives about two million pairs and a stable fraction.
         need_D <- method == "pam" || metric %in% c("borda", "silhouette", "silhouette_fuzzy")
         D_full <- NULL
         if (need_D) {
@@ -868,6 +903,9 @@ get_mosaic_types <- function(signatures,
                 sat  <- check_signature_saturation(compute_signature_distance(S[isat, , drop = FALSE], distance),
                                              distance)
         }
+        # Saturation breaks PAM, which partitions the distances themselves. The
+        # DMM works on counts, so saturation only means weak evidence per unit
+        # and diffuse memberships; it gets a message, not a warning.
         if (is.finite(sat) && sat > 0.3){
                 if (method == "pam"){
                         warning(sprintf(paste0("%.0f%% of signature pairs sit at the %s ceiling. ",
@@ -884,6 +922,8 @@ get_mosaic_types <- function(signatures,
                                         100 * sat))
                 }
         }
+        # With one-hot memberships the fuzzy indices reduce to their crisp
+        # versions or become constant, so only the crisp silhouette is informative.
         if (crisp && method == "pam" && metric != "silhouette") {
                 if (verbose) message("Fuzzy metrics are degenerate with crisp = TRUE; using 'silhouette'.")
                 metric <- "silhouette"
@@ -954,6 +994,7 @@ get_mosaic_types <- function(signatures,
         if (all(is.na(validity$score)))
                 stop("Metric '", metric, "' produced only NA scores.", call. = FALSE)
         
+        # Every metric is oriented so that larger is better (.mosaic_score()).
         best_i <- which.max(validity$score)
         k_sel <- validity$k[best_i]
         if (verbose) message("Selected ", k_sel, " mosaic types (", metric,
@@ -975,6 +1016,9 @@ get_mosaic_types <- function(signatures,
                 calibration <- .calibrate_dmm_tau(final, n = rowSums(X), B = ctl$calibration_B,
                                                   alpha_min = ctl$alpha_min, A_max = ctl$A_max,
                                                   seed = seed)
+                # k is selected at the "auto" temperature and kept; only the
+                # memberships of the selected fit are re-tempered. Calibrating
+                # before selection would let the tuning target move k.
                 calibration$tau_select <- ctl$temperature
                 ctl$temperature <- calibration$tau
                 final <- .temper_dmm(final, X, calibration$tau)
@@ -995,6 +1039,8 @@ get_mosaic_types <- function(signatures,
                 U    <- .memberships_from_medoids(Dm, fuzziness)
                 hard <- max.col(-Dm, ties.method = "first")
         } else {
+                # The DMM has no medoids. The component mean signature plays
+                # their role in d_to_medoids and in the plots.
                 med_sig <- final$alpha / final$concentration     # E[p | type k]
                 if (sampled) {
                         if (verbose) message("Assigning the remaining ", N - length(idx), " polygons ...")
@@ -1046,7 +1092,7 @@ print.pulse_mosaic_types <- function(x, ...) {
 
 
 # -----------------------------------------------------------------------------*
-# 8. Validity indices
+# 8. Validity indices ----
 # -----------------------------------------------------------------------------*
 
 #' @keywords internal
@@ -1060,6 +1106,14 @@ print.pulse_mosaic_types <- function(x, ...) {
 #'
 #' Shared by the PAM and DMM validity rows. Types with zero membership mass
 #' (possible under DMM) are dropped before the decomposition.
+#'
+#' The entropy of the pooled signature splits exactly into a between-type
+#' term, \eqn{H(\bar s) - \sum_i P_i H(\bar s_i)}, and a within-type term,
+#' \eqn{\sum_i P_i H(\bar s_i) - \overline{H(s)}}, both non-negative by
+#' concavity of entropy. \code{R2_JS} is the between share and is bounded in
+#' \eqn{[0, 1]}, which makes it the one index comparable across
+#' \code{k_order}. \code{CH_JS} is the Calinski-Harabasz ratio of the same
+#' two terms.
 #' @return List with \code{R2_JS} and \code{CH_JS}.
 #' @keywords internal
 #' @noRd
@@ -1072,6 +1126,9 @@ print.pulse_mosaic_types <- function(x, ...) {
         Hc <- .ent_rows(Sbar); Hg <- .ent_rows(matrix(sbar, nrow = 1L))
         Ho <- mean(.ent_rows(signatures))
         Btw <- Hg - sum(P_i * Hc); Wth <- sum(P_i * Hc) - Ho
+        # Both terms are non-negative in exact arithmetic. A clearly negative
+        # value means the inputs are not distributions, so the index is NA
+        # rather than silently clipped.
         if (Btw < -1e-8 || Wth < -1e-8) {
                 warning(sprintf("Negative JS component at k = %d (Btw = %.3g, Wth = %.3g); ",
                                 k, Btw, Wth), "returning NA for R2_JS/CH_JS.", call. = FALSE)
@@ -1131,9 +1188,14 @@ print.pulse_mosaic_types <- function(x, ...) {
         R2_JS <- js$R2_JS; CH_JS <- js$CH_JS
         sbar  <- colMeans(signatures)
         
+        # Fukuyama-Sugeno: fuzzy within-type compactness minus separation of
+        # the medoids from the grand mean signature. Smaller is better.
         b_i <- .jsd_to_ref(signatures[med, , drop = FALSE], sbar)
         FS  <- J_m - sum(s_w * b_i)
         
+        # Generalized Dunn index 5 (Bezdek and Pal 1998) with fuzzy weights:
+        # smallest between-type separation over largest within-type spread.
+        # It is a worst-case index, unlike the average-case CH_JS.
         M <- crossprod(U, D)
         Delta3 <- 2 * diag(M) / n_i
         S5 <- (M + t(M)) / outer(n_i, n_i, "+")
@@ -1149,6 +1211,11 @@ print.pulse_mosaic_types <- function(x, ...) {
                    SILH_HARD = fz$pam_result$silinfo$avg.width)
 }
 
+#' PAM refits on subsamples of the same distance matrix
+#'
+#' Measures how sensitive PAM is to which units are in the sample. The
+#' signatures stay fixed, so this is not a test of whether new data would
+#' give the same mosaic types.
 #' @keywords internal
 #' @noRd
 .stability_pam_diss <- function(D_full, hard_labels, k, B = 10,
@@ -1165,6 +1232,11 @@ print.pulse_mosaic_types <- function(x, ...) {
         mean(aris, na.rm = TRUE)
 }
 
+#' Fuzzy silhouette (Campello and Hruschka 2006)
+#'
+#' Crisp silhouettes weighted by the gap between each unit's two largest
+#' memberships, so units in transition zones count less. \code{alpha = 1}
+#' weights linearly by that gap.
 #' @keywords internal
 #' @noRd
 .fuzzy_silhouette <- function(D, U, alpha = 1) {
@@ -1195,6 +1267,10 @@ print.pulse_mosaic_types <- function(x, ...) {
                ICL              = -df$ICL,
                BIC              = -df$BIC,
                borda            = {
+                       # One voter per failure mode: average-case geometry
+                       # (CH_JS), reproducibility (STAB) and worst-case geometry
+                       # (SILH_fuzzy). Voters that are NA for this engine (STAB
+                       # under DMM) are dropped rather than ranked.
                        cols <- c("CH_JS", "STAB", "SILH_fuzzy")
                        cols <- cols[vapply(cols, function(cc) !all(is.na(df[[cc]])), logical(1))]
                        if (!length(cols)) return(rep(NA_real_, nrow(df)))
@@ -1205,15 +1281,15 @@ print.pulse_mosaic_types <- function(x, ...) {
 
 
 # -----------------------------------------------------------------------------*
-# 9. Sweep and diagnostics
+# 9. Sweep and diagnostics ----
 # -----------------------------------------------------------------------------*
 
-#' Sweep neighbourhood order and mosaic-type count
+#' Sweep neighborhood order and mosaic-type count
 #'
 #' @param mosaic_input Membership matrix or \code{\link{as_mosaic_input}} output.
 #' @param graph An \code{igraph} adjacency graph.
 #' @param coords Centroid matrix.
-#' @param k_order Neighbourhood orders. Default 1:5.
+#' @param k_order Neighborhood orders. Default 1:5.
 #' @param n_mosaic_types Candidate mosaic-type counts. Default 2:10.
 #' @param kernel,sigma,exclude_bridges Passed to
 #'   \code{\link{compute_all_signatures}}. \code{exclude_bridges} defaults to
@@ -1224,7 +1300,7 @@ print.pulse_mosaic_types <- function(x, ...) {
 #' @param ... Passed to \code{\link{get_mosaic_types}} (\code{distance},
 #'   \code{metric}, \code{stability_B}, \code{sample_size}, \code{seed}).
 #' @details \code{k} is bounded on both sides: too small and the signatures are
-#'   noisy and saturate; too large and every neighbourhood converges on the
+#'   noisy and saturate; too large and every neighborhood converges on the
 #'   global mixture, so the signature field goes flat and the clustering returns
 #'   a few huge blobs. The returned \code{SAT} and \code{contrast} columns
 #'   diagnose the two ends.
@@ -1273,7 +1349,7 @@ check_k_order <- function(mosaic_input, graph, coords = NULL, k_order = 1:5, n_m
         results <- do.call(rbind, out)
         
         # `score` is a Borda rank within one k_order and is not comparable across
-        # orders. Summarise each order at its own n_mosaic_types; no cross-order pick.
+        # orders. Summarize each order at its own n_mosaic_types; no cross-order pick.
         by_order <- results[results$n_mosaic_types == results$n_selected,
                             c("k_order", "n_selected", "R2_JS", "SAT", "contrast"), drop = FALSE]
         rownames(by_order) <- NULL
@@ -1290,14 +1366,14 @@ check_k_order <- function(mosaic_input, graph, coords = NULL, k_order = 1:5, n_m
         results
 }
 
-#' Signature contrast against the immediate neighbourhood
+#' Signature contrast against the immediate neighborhood
 #'
 #' Mean absolute difference between each polygon's signature and the mean of its
-#' graph neighbours'. Near-zero everywhere means the large contiguous mosaics
+#' graph neighbors'. Near-zero everywhere means the large contiguous mosaics
 #' are a real property of the landscape; sizeable contrasts that nevertheless
-#' cluster into big blobs mean the overlapping neighbourhoods have smoothed real
+#' cluster into big blobs mean the overlapping neighborhoods have smoothed real
 #' structure away, and the kernel bandwidth should be tightened or the
-#' neighbourhood order reduced.
+#' neighborhood order reduced.
 #'
 #' @param signatures Signature matrix.
 #' @param graph The adjacency graph.
@@ -1305,8 +1381,8 @@ check_k_order <- function(mosaic_input, graph, coords = NULL, k_order = 1:5, n_m
 #' @importFrom igraph as_adjacency_matrix
 #' @export
 compute_mosaic_contrast <- function(signatures, graph) {
-        ## unclass(): Matrix's S4 %*% recurses without end on the S3
-        ## "pulse_signatures" class (C stack overflow in check_k_order()).
+        # unclass(): Matrix's S4 %*% recurses without end on the S3
+        # "pulse_signatures" class (C stack overflow in check_k_order()).
         S <- unclass(as.matrix(signatures))
         A <- igraph::as_adjacency_matrix(graph, sparse = TRUE, attr = NULL)
         ok <- stats::complete.cases(S)
@@ -1318,6 +1394,10 @@ compute_mosaic_contrast <- function(signatures, graph) {
         out
 }
 
+
+# -----------------------------------------------------------------------------*
+# 10. Input object constructor ----
+# -----------------------------------------------------------------------------*
 
 #' Validate and package a mosaic input matrix
 #' @keywords internal

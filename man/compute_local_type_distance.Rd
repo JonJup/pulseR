@@ -33,7 +33,9 @@ columns do not matter.}
 
 \item{n_sample}{Rows sampled for the empirical comparison. Default 20000.}
 
-\item{variables}{Use a subset of local$variables; the Gaussians are reduced to it, which is exact for a Gaussian.}
+\item{variables}{Optional subset of \code{local$variables}. The Gaussians
+are reduced to it by taking the matching entries of the means and
+covariances, which gives the exact marginal Gaussian.}
 
 \item{seed}{Seed for that sample, restored on exit. \code{NULL} (default)
 uses the current RNG stream.}

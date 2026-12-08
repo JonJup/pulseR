@@ -149,7 +149,8 @@ An object of class \code{"pulse_regions_tuning"}: a list with
   \code{candidates}, \code{active_axes}, \code{n_ensembles_built},
   \code{tuning_metric}, \code{voters}, \code{tuning_strategy}, \code{prior_strength} and
   \code{ensemble} (the winner's \eqn{N \times N_{tree}} label matrix).
-  \code{n_tied} counts configurations sharing the best score,
+  \code{n_tied} counts configurations sharing the best score;
+  \code{tie_broken_by} is \code{"none"}, \code{"zsum"} or \code{"rule"};
   \code{runner_up} is the best other row of \code{tuning_log}, and
   \code{tie_rule} states how ties are broken (see Details).
   When \code{prior_strength = Inf}, the object has the same class and slots,
@@ -159,8 +160,9 @@ An object of class \code{"pulse_regions_tuning"}: a list with
 \code{print.pulse_regions_tuning} returns \code{x} invisibly.
 }
 \description{
-Searches over up to four hyper-parameters -- \code{regions_per_partition},
-\code{weight_exponent}, \code{N_tree} and \code{final_regions} -- to find the combination optimising a
+Searches over up to four hyper-parameters (\code{regions_per_partition},
+\code{weight_exponent}, \code{N_tree} and \code{final_regions}) to find the
+combination optimizing a
 clustering-validity criterion, operating on a pre-computed
 \code{"pulse_trees"} object. Any argument supplied as a length-1 vector is
 held fixed; any argument supplied as a vector of length > 1 becomes a search
@@ -183,7 +185,7 @@ supplying a vector \code{N_tree} raises the cost of \emph{every} ensemble
 build. This buys determinism (results do not depend on the order in which
 configurations happen to be visited) and paired comparisons across
 \code{N_tree} (all ensemble sizes share the same trees and the same cut
-realisations). When \code{N_tree} is scalar there is no penalty.
+realizations). When \code{N_tree} is scalar there is no penalty.
 }
 
 \section{Caching}{
@@ -211,7 +213,7 @@ Several configurations can share the best score, most often under Borda,
 whose scores are mean ranks: with two voters, a configuration ranked
 (1, 3) ties with one ranked (3, 1) and one ranked (2, 2). Under Borda,
 tied configurations are separated by the mean z-score of the same voters
-(\code{tuning_log$score_tb}; each voter standardised over all evaluated
+(\code{tuning_log$score_tb}; each voter standardized over all evaluated
 configurations, \code{CH_FIT} on the log scale), so the size of a
 difference decides, not only its sign. The z-score never overrides a rank
 difference. Configurations still tied, and ties under the other metrics,
@@ -220,7 +222,6 @@ go to the fewest \code{final_regions}, then the fewest
 then the largest \code{N_tree}. \code{n_tied} counts configurations tied
 on the score and \code{tie_broken_by} says what decided
 (\code{"none"}, \code{"zsum"} or \code{"rule"}).
-  \code{tie_broken_by} is \code{"none"}, \code{"zsum"} or \code{"rule"}.
 }
 
 \section{Caveat on the ensemble-size axis}{

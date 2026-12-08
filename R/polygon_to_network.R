@@ -1,10 +1,16 @@
-# ===========================================================================*
-# build_network()  --  build a spatial contiguity network from polygons
+# =============================================================================*
+# Spatial contiguity network from polygons
 #
-# Public API (unchanged return shape) plus four new, fully-defaulted arguments
-# (verbose, snap, queen, bbox_buffer). Hardened against the silent-corruption
-# and CRS hazards documented in the package NEWS.
-# ===========================================================================*
+# build_network() turns polygons into the graph all three levels work on:
+# one vertex per unit, one edge per shared boundary, plus flagged bridge
+# edges that join disconnected components. Works in memory or chunk by
+# chunk from GeoParquet files for inputs too large to hold at once.
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Exported: build_network() ----
+# -----------------------------------------------------------------------------*
 
 #' Create a Spatial Network from Polygon Geometries
 #'
@@ -24,8 +30,8 @@
 #'   with cross-chunk edges detected via bounding-box adjacency. Use the chunked
 #'   path for datasets too large to hold in memory at once.
 #' @param min_shared_length Numeric scalar \eqn{\ge 0}. Minimum length of shared
-#'   boundary required for two polygons to be considered neighbours, expressed
-#'   in the coordinate reference system's units (metres for a projected CRS,
+#'   boundary required for two polygons to be considered neighbors, expressed
+#'   in the coordinate reference system's units (meters for a projected CRS,
 #'   degrees for a geographic CRS). The default \code{0} keeps every touching
 #'   pair. Any positive value triggers a per-candidate-edge boundary-length
 #'   computation (see \emph{Details}), which is exact but considerably slower.
@@ -37,7 +43,7 @@
 #'   \code{chunked = TRUE}; must be the same length as \code{polygons}. Each
 #'   file should contain an identifier column (\code{ID} or \code{id}) listing
 #'   the polygon identifiers to retain; polygons whose identifiers are not
-#'   listed are filtered out before neighbour detection. Useful when
+#'   listed are filtered out before neighbor detection. Useful when
 #'   environmental data are stored alongside polygons in separate files and only
 #'   polygons with matching environmental records should enter the network.
 #' @param return_combined_polygons Logical scalar. If \code{TRUE} and
@@ -49,6 +55,9 @@
 #'   within-chunk and cross-chunk edges. \code{FALSE} (default) uses Rook
 #'   contiguity (polygons must share a boundary \emph{segment}); \code{TRUE} uses
 #'   Queen contiguity (a single shared boundary \emph{point} is sufficient).
+#'   Rook is the default: a corner contact is weak evidence that two units
+#'   are adjacent in any physical sense, and on a grid queen contiguity
+#'   doubles the number of edges.
 #' @param snap Numeric scalar \eqn{\ge 0}. Snapping tolerance passed to
 #'   \code{spdep::poly2nb()} to absorb minor topological inconsistencies,
 #'   expressed in CRS units. Default \code{1e-6}.
@@ -75,7 +84,7 @@
 #'       validity repair and empty-geometry removal).}
 #'     \item{edge_data}{A data frame with integer columns \code{from} and
 #'       \code{to} giving connected polygon pairs as 1-based global indices,
-#'       logical \code{bridge} and numeric \code{bridge_dist} (metres,
+#'       logical \code{bridge} and numeric \code{bridge_dist} (meters,
 #'       \code{NA} for contiguity edges). Bridge rows come last.}
 #'     \item{chunk_meta}{Returned only when \code{chunked = TRUE}: a list with
 #'       one entry per chunk recording file paths, node count, global index
@@ -86,9 +95,9 @@
 #'   }
 #'
 #' @details
-#' Neighbour detection within a chunk (and in memory) uses
+#' Neighbor detection within a chunk (and in memory) uses
 #' \code{spdep::poly2nb()} with the requested \code{queen} rule and \code{snap}
-#' tolerance. Cross-chunk neighbours use the same \code{poly2nb()} rule and
+#' tolerance. Cross-chunk neighbors use the same \code{poly2nb()} rule and
 #' \code{snap}, run on the units of each chunk pair that lie near the other
 #' chunk, so the two phases agree. The resulting graph is undirected, since
 #' spatial contiguity is symmetric.
@@ -97,7 +106,7 @@
 #' \enumerate{
 #'   \item \strong{Within-chunk edges.} Each chunk is read once through a single
 #'     loader (\code{.load_chunk()}) that validates geometries, optionally
-#'     filters by \code{control_paths}, and removes empties. Neighbours are
+#'     filters by \code{control_paths}, and removes empties. Neighbors are
 #'     detected locally and global index offsets are tracked so node ids remain
 #'     unique across the full network.
 #'   \item \strong{Cross-chunk edges.} Chunk pairs whose (buffered) bounding
@@ -106,8 +115,8 @@
 #'     evaluated. Pairs whose bounding boxes are clearly disjoint are skipped,
 #'     which is what makes the chunked path scalable.
 #'   \item \strong{Assembly.} Edges are concatenated, an \pkg{igraph} object is
-#'     built directly from integer vertex ids and simplified, and -- when
-#'     \code{connect_islands = TRUE} and more than one component remains --
+#'     built directly from integer vertex ids and simplified. When
+#'     \code{connect_islands = TRUE} and more than one component remains,
 #'     \code{connect_components()} is called using polygon centroids collected
 #'     across chunks.
 #' }
@@ -124,7 +133,7 @@
 #' @section Bridge edges:
 #' Edges added by \code{connect_islands = TRUE} are not contiguity. Every edge
 #' carries \code{bridge} (\code{TRUE} for bridges) and \code{bridge_dist}
-#' (bridge length in metres, \code{NA} otherwise). The length is measured
+#' (bridge length in meters, \code{NA} otherwise). The length is measured
 #' differently in the two modes, recorded in the graph attribute
 #' \code{bridge_dist_method}:
 #' \describe{
@@ -137,9 +146,9 @@
 #' }
 #' The graph attribute \code{bridge_scale_default} holds the default length
 #' scale for the bridge penalty in \code{\link{add_edge_weight}}: the median,
-#' over units with a contiguity neighbour, of the centroid distance to the
-#' nearest such neighbour (metres). \code{\link{compute_all_signatures}}
-#' excludes bridges from Level 3 neighbourhoods by default.
+#' over units with a contiguity neighbor, of the centroid distance to the
+#' nearest such neighbor (meters). \code{\link{compute_all_signatures}}
+#' excludes bridges from Level 3 neighborhoods by default.
 #'
 #' @section Coordinate reference system:
 #' All distance-like arguments (\code{min_shared_length}, \code{snap},
@@ -163,7 +172,7 @@
 #' queen <- build_network(pulse_grid, queen = TRUE, verbose = FALSE)
 #' igraph::ecount(queen$graph)
 #'
-#' # Require at least 500 m of shared boundary (metres, because the CRS is
+#' # Require at least 500 m of shared boundary (meters, because the CRS is
 #' # projected): this drops the corner-only links. Slow on large inputs, so
 #' # shown on a 3 x 3 corner of the grid.
 #' xy     <- sf::st_coordinates(sf::st_centroid(sf::st_geometry(pulse_grid)))
@@ -199,7 +208,7 @@
 #'   unlink(dir, recursive = TRUE)
 #' }
 #'
-#' @seealso \code{\link[spdep]{poly2nb}} for neighbour detection,
+#' @seealso \code{\link[spdep]{poly2nb}} for neighbor detection,
 #'   \code{\link[igraph]{make_empty_graph}} for graph construction.
 #'
 #' @importFrom spdep poly2nb
@@ -221,7 +230,7 @@ build_network <- function(polygons,
   # spdep, sf and igraph are Imports. The heavy I/O packages (sfarrow, arrow)
   # are only needed for chunked mode and are checked there (Suggests).
   
-  # ---- Scalar argument validation ---- *-
+  # --- Scalar argument validation --------------------------------------------*
   # Fail fast and informatively rather than letting a malformed value surface as
   # a cryptic error deep inside spdep / sf.
   .assert_flag(chunked,                  "chunked")
@@ -233,7 +242,7 @@ build_network <- function(polygons,
   .assert_nonneg(snap,              "snap")
   .assert_nonneg(bbox_buffer,       "bbox_buffer")
   
-  # ---- Mode-specific input validation ---------------------------------------
+  # --- Mode-specific input validation ----------------------------------------*
   if (chunked) {
     if (!is.character(polygons) || length(polygons) == 0L) {
       stop("When `chunked = TRUE`, `polygons` must be a non-empty character ",
@@ -275,7 +284,7 @@ build_network <- function(polygons,
     }
   }
   
-  # ---- Dispatch ---- *
+  # --- Dispatch --------------------------------------------------------------*
   if (!chunked) {
     return(.network_in_memory(
       polygons          = polygons,
@@ -300,20 +309,20 @@ build_network <- function(polygons,
   )
 }
 
-# =============================================================================*
-# connect_components()  --  greedily bridge disconnected components of a graph
-#
-# Companion to build_network(): it consumes the same vertex convention
-# (integer ids 1..n in feature order, no name-based matching) and is called
-# either with `polygons=` (in-memory path) or `centroids=` (chunked path).
-# =============================================================================*
+# -----------------------------------------------------------------------------*
+# 2. Exported: connect_components() ----
+# -----------------------------------------------------------------------------*
+
+# Companion to build_network(): it uses the same vertex convention (integer
+# ids 1..n in feature order, no name-based matching) and is called either
+# with `polygons=` (in-memory path) or `centroids=` (chunked path).
 
 #' Connect disconnected components of a spatial graph
 #'
 #' Iteratively bridges disconnected components of an \pkg{igraph} object by
 #' adding an edge between the geographically nearest pair of nodes across
 #' components. At each step the smallest remaining component is linked to its
-#' nearest neighbour, until the graph forms a single connected component.
+#' nearest neighbor, until the graph forms a single connected component.
 #'
 #' @param g An \pkg{igraph} object whose vertices correspond, \emph{in order},
 #'   to the features in \code{polygons} / \code{centroids}. No name-based
@@ -327,7 +336,7 @@ build_network <- function(polygons,
 #'   centroids are computed from \code{polygons} via \code{\link[sf]{st_centroid}}.
 #'   Whatever is supplied is reduced to its geometry, so an \code{sf} object and
 #'   its \code{sfc} are treated identically.
-#' @param method Character; nearest-neighbour backend. One of:
+#' @param method Character; nearest-neighbor backend. One of:
 #'   \describe{
 #'     \item{\code{"rann"}}{kd-tree lookup via \code{\link[RANN]{nn2}}. Fastest,
 #'       but operates on planar coordinates and ignores the CRS. If \pkg{RANN}
@@ -346,14 +355,14 @@ build_network <- function(polygons,
 #'   form a single connected component. Every edge carries the logical
 #'   attribute \code{bridge} (\code{TRUE} for added edges, \code{FALSE}
 #'   otherwise) and the numeric attribute \code{bridge_dist} (bridge length in
-#'   metres; \code{NA} on non-bridges). The graph attribute
+#'   meters; \code{NA} on non-bridges). The graph attribute
 #'   \code{bridge_dist_method} records how the length was measured and
 #'   \code{bridge_search_method} which backend chose the pairs. If
 #'   \code{g} is already connected only the attributes are added.
 #'
 #' @details
-#' The greedy "smallest component first" strategy is cheap -- few query points
-#' per iteration -- and tends to produce a small set of bridge edges, but is not
+#' The greedy "smallest component first" strategy is cheap (few query points
+#' per iteration) and tends to produce a small set of bridge edges, but is not
 #' guaranteed to yield a Euclidean minimum spanning forest of the components.
 #'
 #' Either \code{polygons} or \code{centroids} must be supplied; if both are
@@ -374,7 +383,7 @@ build_network <- function(polygons,
 #'     always at least the boundary distance, so the same bridge receives a
 #'     larger penalty in \code{\link{add_edge_weight}}.}
 #' }
-#' Lengths are in metres for projected and geographic CRSs (great-circle for
+#' Lengths are in meters for projected and geographic CRSs (great-circle for
 #' lon/lat), and in raw coordinate units when the data have no CRS.
 #'
 #' @section Coordinate reference system:
@@ -409,7 +418,7 @@ connect_components <- function(g,
                                method    = c("rann", "nngeo", "sf"),
                                verbose   = TRUE) {
   
-  # ---- Argument validation 
+  # --- Argument validation ---------------------------------------------------*
   if (!igraph::is_igraph(g)) {
     stop("`g` must be an igraph object.", call. = FALSE)
   }
@@ -427,7 +436,7 @@ connect_components <- function(g,
     stop("Either `polygons` or `centroids` must be supplied.", call. = FALSE)
   }
   
-  # ---- Bridge attributes (set even when nothing is bridged) 
+  # --- Bridge attributes (set even when nothing is bridged) ------------------*
   # Every edge carries `bridge`/`bridge_dist`, so downstream code never has to
   # distinguish "no bridges" from "graph built before bridges were flagged".
   if (is.null(igraph::edge_attr(g, "bridge")))
@@ -436,7 +445,7 @@ connect_components <- function(g,
     igraph::E(g)$bridge_dist <- rep(NA_real_, igraph::ecount(g))
   dist_method <- if (!is.null(polygons)) "boundary" else "centroid"
   
-  # ---- Early exit
+  # --- Early exit ------------------------------------------------------------*
   # Cheap connectivity test before any (potentially expensive) centroid work.
   comp <- igraph::components(g)
   if (comp$no <= 1L) {
@@ -447,9 +456,9 @@ connect_components <- function(g,
   # Which backend chose the bridges: "sf" may pick other pairs than "rann".
   g <- igraph::set_graph_attr(g, "bridge_search_method", method)
   
-  # ---- Derive / normalise centroids 
+  # --- Derive / normalize centroids ------------------------------------------*
   # `centroids` wins over `polygons` when both are given. Reduce to a geometry
-  # column (sfc) so all feature indexing below is element-wise -- indexing an
+  # column (sfc) so all feature indexing below is element-wise: indexing an
   # `sf` object with a single `[idx]` selects COLUMNS, which would silently
   # bridge the wrong nodes for the "nngeo"/"sf" backends.
   if (is.null(centroids)) {
@@ -461,7 +470,7 @@ connect_components <- function(g,
   }
   centroids <- sf::st_geometry(centroids)   # idempotent for sfc input
   
-  # ---- Alignment check 
+  # --- Alignment check -------------------------------------------------------*
   if (length(centroids) != igraph::vcount(g)) {
     stop(sprintf(
       "Centroid count (%d) does not match the number of graph vertices (%d).",
@@ -484,7 +493,7 @@ connect_components <- function(g,
   # edges are added), so these indices stay valid throughout.
   coords <- sf::st_coordinates(centroids)
   
-  # ---- Greedy bridging 
+  # --- Greedy bridging -------------------------------------------------------*
   n_added  <- 0L
   max_iter <- comp$no   # exactly (comp$no - 1) bridges suffice; cap as a guard
   
@@ -511,7 +520,7 @@ connect_components <- function(g,
     bridge <- .find_nearest_pair(coords, idx_small, idx_other, method,
                                  centroids = centroids)
     
-    # Bridge length in metres: boundary-to-boundary when polygons are
+    # Bridge length in meters: boundary-to-boundary when polygons are
     # available, centroid-to-centroid otherwise (see "Bridge length").
     d_bridge <- if (!is.null(poly_geom)) {
       .pair_dist_m(poly_geom[bridge$from], poly_geom[bridge$to])
@@ -520,7 +529,7 @@ connect_components <- function(g,
     }
     
     # Add by integer vertex id (graph carries no `name` attribute, so numeric
-    # references are interpreted as ids -- matching build_network()).
+    # references are interpreted as ids, as in build_network()).
     g <- igraph::add_edges(g, c(bridge$from, bridge$to),
                            attr = list(bridge = TRUE, bridge_dist = d_bridge))
     
@@ -536,17 +545,19 @@ connect_components <- function(g,
 }
 
 
+# -----------------------------------------------------------------------------*
+# 3. Internal: in-memory network ----
+# -----------------------------------------------------------------------------*
 
-
-# ===========================================================================*
-# Internal: in-memory implementation
-# ===========================================================================*
+#' In-memory implementation of build_network()
+#' @keywords internal
+#' @noRd
 .network_in_memory <- function(polygons, min_shared_length, connect_islands,
                                queen, snap, verbose) {
   
   .warn_if_longlat(sf::st_crs(polygons), verbose)
   
-  # ---- Geometry hygiene before neighbour detection --------------------------
+  # --- Geometry hygiene before neighbor detection ----------------------------*
   # poly2nb is intolerant of invalid and empty geometries, so repair and drop
   # them first. Indices below are taken AFTER this step, so the returned
   # `polygons` object (also cleaned) stays aligned with the graph vertices.
@@ -562,7 +573,7 @@ connect_components <- function(g,
   
   .log(verbose, "Processing %d polygons with spdep::poly2nb()...", n)
   
-  # ---- Contiguity neighbours -> from/to edgelist (local == global here) -----
+  # --- Contiguity neighbors -> from/to edgelist (local == global here) -------*
   nb      <- suppressWarnings(spdep::poly2nb(polygons, queen = queen, snap = snap))
   edge_df <- .nb_to_edgelist(nb)
   
@@ -574,7 +585,7 @@ connect_components <- function(g,
     edge_df <- edge_df[keep, , drop = FALSE]
   }
   
-  # ---- Assemble graph (isolated vertices preserved) -------------------------
+  # --- Assemble graph (isolated vertices preserved) --------------------------*
   g <- .build_graph(edge_df, n_total = n)
   
   # Carry polygon identifiers through as a vertex attribute when available.
@@ -607,10 +618,15 @@ connect_components <- function(g,
 }
 
 
-# ===========================================================================*
-# Internal: chunked, out-of-core implementation
-# ===========================================================================*
+# -----------------------------------------------------------------------------*
+# 4. Internal: chunked (out-of-core) network ----
+# -----------------------------------------------------------------------------*
 
+#' Chunked implementation of build_network()
+#'
+#' Three phases: within-chunk edges, cross-chunk edges for chunk pairs whose
+#' bounding boxes touch, then assembly and bridging. Only one or two chunks
+#' are in memory at a time.
 #' @keywords internal
 #' @noRd
 .network_chunked <- function(polygon_paths, control_paths, connect_islands,
@@ -631,7 +647,7 @@ connect_components <- function(g,
   ref_crs        <- NULL     # CRS of the first non-empty chunk, for consistency
   saw_id         <- FALSE    # whether any chunk carried an id column
   
-  # ---- Phase 1: within-chunk edges ---- *
+  # --- Phase 1: within-chunk edges -------------------------------------------*
   for (k in seq_along(polygon_paths)) {
     .log(verbose, "Processing chunk %d/%d", k, length(polygon_paths))
     
@@ -709,7 +725,7 @@ connect_components <- function(g,
   
   n_total <- offset
   
-  # ---- Phase 2: cross-chunk edges ---- *-
+  # --- Phase 2: cross-chunk edges --------------------------------------------*
   # Only inspect chunk pairs whose buffered bounding boxes are adjacent; the
   # rest cannot possibly share a boundary, which is what keeps this scalable.
   for (i in seq_along(chunk_meta)) {
@@ -735,7 +751,7 @@ connect_components <- function(g,
       polys_j <- .load_chunk(chunk_meta[[j]]$path, chunk_meta[[j]]$control_path)
       
       # Same rule and snap tolerance as within a chunk (poly2nb), so a
-      # near-touching pair on a chunk border is a neighbour, not a bridge.
+      # near-touching pair on a chunk border is a neighbor, not a bridge.
       pairs <- .cross_chunk_pairs(polys_i, polys_j, queen = queen, snap = snap,
                                   buffer = bbox_buffer)
       
@@ -756,7 +772,7 @@ connect_components <- function(g,
     rm(polys_i)
     gc(verbose = FALSE)
   }
-  # ---- Phase 3: assemble graph ---- *
+  # --- Phase 3: assemble graph -----------------------------------------------*
   all_edges <- Filter(function(x) is.data.frame(x) && nrow(x) > 0, all_edges)
   edge_df   <- if (length(all_edges) > 0) {
     do.call(rbind, all_edges)
@@ -767,7 +783,7 @@ connect_components <- function(g,
   g <- .build_graph(edge_df, n_total = n_total)
   
   # Attach ids if any chunk had an ID/id column. Chunks without one contribute
-  # NA, so polygon_id can be partly NA. Duplicated non-NA ids only war
+  # NA, so polygon_id can be partly NA. Duplicated non-NA ids only warn.
   if (saw_id && length(all_ids) == n_total && !all(is.na(all_ids))) {
     .check_unique_ids(all_ids, "ID/id")
     g <- igraph::set_vertex_attr(g, "polygon_id", value = all_ids)
@@ -817,9 +833,9 @@ connect_components <- function(g,
 }
 
 
-# ===========================================================================*
-# Helpers (package-internal)
-# ===========================================================================*
+# -----------------------------------------------------------------------------*
+# 5. Internal helpers ----
+# -----------------------------------------------------------------------------*
 
 #' Identify the polygon identifier column, preferring "ID" then "id"
 #' @return Column name, or \code{NA_character_} if neither is present.
@@ -885,7 +901,7 @@ connect_components <- function(g,
 #'
 #' Called before bridging, when every edge is a contiguity edge. Sets
 #' \code{bridge = FALSE}, \code{bridge_dist = NA} on all edges and the graph
-#' attribute \code{bridge_scale_default} (metres; \code{NA} without edges).
+#' attribute \code{bridge_scale_default} (meters; \code{NA} without edges).
 #'
 #' @param g An \pkg{igraph} object built by \code{.build_graph()}.
 #' @param centroids \pkg{sf} point geometry column, one per vertex, or NULL.
@@ -981,7 +997,7 @@ connect_components <- function(g,
 #' Element-wise shared-boundary length for paired geometries
 #'
 #' For each \code{i}, returns the total length of the linear (1-D) parts of the
-#' intersection of \code{geom_a[i]} and \code{geom_b[i]} -- i.e. the length of
+#' intersection of \code{geom_a[i]} and \code{geom_b[i]}, i.e. the length of
 #' the shared boundary. Point-only contacts and any areal slivers contribute 0.
 #'
 #' @param geom_a,geom_b Equal-length \pkg{sf} geometry columns (sfc).
@@ -1028,8 +1044,6 @@ connect_components <- function(g,
 }
 
 
-
-
 #' Nearest pair of points between two index sets
 #'
 #' Internal helper used by \code{\link{connect_components}} to locate the
@@ -1052,10 +1066,10 @@ connect_components <- function(g,
   
   switch(method,
          
-         # --- Method 1: RANN (fastest; pure coordinate kd-tree lookup) 
+         # --- Method 1: RANN (fastest; pure coordinate kd-tree lookup) -------*
          rann = {
            .need("RANN")
-           # For each point in idx_a, find its nearest neighbour among idx_b.
+           # For each point in idx_a, find its nearest neighbor among idx_b.
            nn <- RANN::nn2(
              data  = coords[idx_b, , drop = FALSE],
              query = coords[idx_a, , drop = FALSE],
@@ -1065,7 +1079,7 @@ connect_components <- function(g,
            list(from = idx_a[best], to = idx_b[nn$nn.idx[best, 1L]])
          },
          
-         # --- Method 2: nngeo (sf-native, CRS/geodesic aware) 
+         # --- Method 2: nngeo (sf-native, CRS/geodesic aware) ----------------*
          nngeo = {
            .need("nngeo")
            nn <- nngeo::st_nn(
@@ -1076,11 +1090,11 @@ connect_components <- function(g,
            list(from = idx_a[best], to = idx_b[nn$nn[[best]]])
          },
          
-         # --- Method 3: sf (no extra deps, slowest) 
+         # --- Method 3: sf (no extra deps, slowest) --------------------------*
          sf = {
-           # Cap the cross-distance matrix size with a DETERMINISTIC, evenly spaced
-           # sub-sample so results are reproducible across runs (the previous
-           # random sample() made bridge choice non-reproducible).
+           # Cap the cross-distance matrix size with a deterministic, evenly
+           # spaced sub-sample, so the chosen bridge is reproducible across runs
+           # without touching the RNG.
            max_pts <- 500L
            thin <- function(idx) {
              if (length(idx) > max_pts) {
@@ -1103,29 +1117,29 @@ connect_components <- function(g,
   )
 }
 
-# =============================================================================*
-# Bridge edges: distances, penalty and exclusion (package-internal)
-#
+# -----------------------------------------------------------------------------*
+# 6. Bridge edges: distances, penalty and exclusion ----
+# -----------------------------------------------------------------------------*
+
 # Bridges are the edges connect_components() adds to join disconnected
 # components (islands, topology gaps). They are flagged at graph creation
-# (E(g)$bridge, E(g)$bridge_dist in metres), penalised by distance in
-# add_edge_weight(), and can be excluded from Level 3 neighbourhoods.
+# (E(g)$bridge, E(g)$bridge_dist in meters), penalized by distance in
+# add_edge_weight(), and can be excluded from Level 3 neighborhoods.
 #
 # Distance definition differs by path (recorded as graph attribute
 # `bridge_dist_method`):
-#   * in-memory build_network(): "boundary" -- shortest polygon-to-polygon
+#   * in-memory build_network(): "boundary", the shortest polygon-to-polygon
 #     distance between the two bridged units;
-#   * chunked build_network():  "centroid" -- centroid-to-centroid
+#   * chunked build_network():  "centroid", the centroid-to-centroid
 #     distance, because the polygons are no longer held in memory.
 # Centroid distance is always >= boundary distance for the same pair, so the
-# chunked path penalises the same bridge more.
-# =============================================================================*
+# chunked path penalizes the same bridge more.
 
-#' Strip units from an sf distance, converting to metres
+#' Strip units from an sf distance, converting to meters
 #'
 #' @param d Output of \code{sf::st_distance()} (a \pkg{units} object) or a
 #'   plain numeric vector. Plain numerics (no CRS) are returned unchanged.
-#' @return Numeric vector in metres (or raw coordinate units without a CRS).
+#' @return Numeric vector in meters (or raw coordinate units without a CRS).
 #' @keywords internal
 #' @noRd
 .to_metres <- function(d) {
@@ -1134,7 +1148,7 @@ connect_components <- function(g,
   as.numeric(d)
 }
 
-#' Metres per coordinate unit of a projected CRS
+#' Meters per coordinate unit of a projected CRS
 #'
 #' @param crs An \code{sf::st_crs()} object.
 #' @return Numeric scalar; 1 when the CRS is missing or has no linear unit.
@@ -1146,7 +1160,7 @@ connect_components <- function(g,
   .to_metres(u)
 }
 
-#' Element-wise distance between paired geometries, in metres
+#' Element-wise distance between paired geometries, in meters
 #'
 #' @param geom_a,geom_b Equal-length \pkg{sf} geometry columns (sfc).
 #' @return Numeric vector of length \code{length(geom_a)}.
@@ -1158,11 +1172,11 @@ connect_components <- function(g,
   .to_metres(sf::st_distance(geom_a, geom_b, by_element = TRUE))
 }
 
-#' Centroid-to-centroid distance for vertex pairs, in metres
+#' Centroid-to-centroid distance for vertex pairs, in meters
 #'
 #' Projected (or CRS-less) data use planar coordinates directly, which is fast
 #' enough for every edge of a graph with 10^5 or more units. Geographic data use
-#' \code{sf::st_distance()} (great-circle metres).
+#' \code{sf::st_distance()} (great-circle meters).
 #'
 #' @param centroids \pkg{sf} point geometry column (sfc), one per vertex.
 #' @param from,to Integer vertex indices.
@@ -1181,13 +1195,16 @@ connect_components <- function(g,
 
 #' Default bridge length scale (lambda) from contiguity edges
 #'
-#' Median, over all units with at least one contiguity neighbour, of the
-#' centroid distance to the nearest such neighbour. A fixed rule, not a tuned
-#' value: it follows the spatial resolution of the units.
+#' Median, over all units with at least one contiguity neighbor, of the
+#' centroid distance to the nearest such neighbor. A fixed rule, not a tuned
+#' value: it follows the spatial resolution of the units. With lambda at the
+#' typical neighbor spacing, a bridge one spacing long gets 63\% of the
+#' maximum penalty (\eqn{1 - e^{-1}}) and a bridge five spacings long gets
+#' more than 99\%.
 #'
 #' @param centroids \pkg{sf} point geometry column (sfc), one per vertex.
 #' @param from,to Integer vertex indices of the contiguity (non-bridge) edges.
-#' @return Numeric scalar in metres, or \code{NA_real_} without usable edges.
+#' @return Numeric scalar in meters, or \code{NA_real_} without usable edges.
 #' @keywords internal
 #' @noRd
 .default_bridge_scale <- function(centroids, from, to) {
@@ -1198,7 +1215,7 @@ connect_components <- function(g,
   ok  <- is.finite(dd)
   v   <- v[ok]; dd <- dd[ok]
   if (!length(dd)) return(NA_real_)
-  ord <- order(v, dd)                          # nearest neighbour first per vertex
+  ord <- order(v, dd)                          # nearest neighbor first per vertex
   nn  <- dd[ord][!duplicated(v[ord])]
   nn  <- nn[nn > 0]
   if (!length(nn)) return(NA_real_)
@@ -1222,17 +1239,17 @@ connect_components <- function(g,
 #' \deqn{w_b = w_b^{env} + s\,(1 - e^{-d_b / \lambda})}
 #' with \eqn{s} the largest finite non-bridge weight. Additive, so a bridge
 #' between environmentally identical units (\eqn{w^{env} = 0}) is still
-#' penalised. \eqn{d \approx 0} (snapping gaps, corner contacts) adds about
+#' penalized. \eqn{d \approx 0} (snapping gaps, corner contacts) adds about
 #' nothing; \eqn{d \gg \lambda} makes the bridge as dissimilar as the most
-#' dissimilar real neighbour pair. \code{scale = Inf} returns \code{w}
+#' dissimilar real neighbor pair. \code{scale = Inf} returns \code{w}
 #' unchanged.
 #'
 #' @param w Numeric vector of environmental edge weights.
 #' @param bridge Logical vector (or \code{NULL}), same length as \code{w}.
-#' @param dist Numeric vector of bridge distances in metres (NA allowed on
+#' @param dist Numeric vector of bridge distances in meters (NA allowed on
 #'   non-bridges).
-#' @param scale Positive numeric scalar, the length scale lambda in metres.
-#' @return Numeric vector of penalised weights.
+#' @param scale Positive numeric scalar, the length scale lambda in meters.
+#' @return Numeric vector of penalized weights.
 #' @keywords internal
 #' @noRd
 .bridge_penalty <- function(w, bridge, dist, scale) {
@@ -1252,9 +1269,9 @@ connect_components <- function(g,
 #'
 #' Euclidean distance between the rows of \code{X} at each edge's end units,
 #' plus the bridge penalty stored on \code{graph}. This is the weight function
-#' of \code{\link{add_edge_weight}}, so \code{compute_null_baseline()} uses the
-#' same function on permuted rows. Graphs without a stored
-#' \code{bridge_scale} are treated as unpenalised.
+#' of \code{\link{add_edge_weight}}, so \code{compute_null_baseline()} and
+#' \code{suggest_regions()} use the same function on randomized rows. Graphs without a stored
+#' \code{bridge_scale} are treated as unpenalized.
 #'
 #' @param graph An \pkg{igraph} object.
 #' @param X Numeric matrix, one row per vertex.
@@ -1293,4 +1310,3 @@ connect_components <- function(g,
   .log(verbose, "Excluding %d bridge edge(s) from neighbourhoods.", length(idx))
   igraph::delete_edges(graph, idx)
 }
-

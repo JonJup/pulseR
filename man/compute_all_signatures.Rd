@@ -27,7 +27,7 @@ order, or the list returned by \code{\link{as_mosaic_input}}.}
 
 \item{graph}{An \code{igraph} adjacency graph.}
 
-\item{k_order}{Neighbourhood order.}
+\item{k_order}{Neighborhood order.}
 
 \item{coords}{Centroid matrix; required when \code{kernel != "none"}.}
 
@@ -42,11 +42,13 @@ handles that by clustering each \code{k} separately.}
 memory is tight. Default 64.}
 
 \item{digits}{Rounding, or \code{NULL} (default) for none. Rounding is lossy
-and was only ever cosmetic.}
+and only cosmetic. With many classes, most bins are small, and rounding
+sets them to zero: signatures lose their overlap, distances saturate and
+memberships turn crisp for no reason in the data.}
 
 \item{exclude_bridges}{Drop edges flagged \code{bridge == TRUE} (set by
-\code{\link{build_network}}) before building neighbourhoods, so
-neighbourhoods never cross a bridge. Default \code{TRUE}. A graph without
+\code{\link{build_network}}) before building neighborhoods, so
+neighborhoods never cross a bridge. Default \code{TRUE}. A graph without
 a \code{bridge} edge attribute is used unchanged.}
 
 \item{verbose}{Logical.}
@@ -57,7 +59,7 @@ a \code{bridge} edge attribute is used unchanged.}
 }
 \value{
 Numeric \eqn{n \times \binom{c+1}{2}} matrix with \code{"a:b"} column
-  names and attribute \code{"exclude_bridges"}. Rows whose neighbourhood
+  names and attribute \code{"exclude_bridges"}. Rows whose neighborhood
   contains no edge are \code{NA}; with \code{exclude_bridges = TRUE} this
   includes units joined to the rest only by bridges.
 
@@ -67,7 +69,7 @@ Numeric \eqn{n \times \binom{c+1}{2}} matrix with \code{"a:b"} column
 }
 \description{
 For focal \eqn{f} the signature is the upper triangle of
-\eqn{C^{(f)} = P_w^\top A_{N(f)} P_w}, normalised to a probability
+\eqn{C^{(f)} = P_w^\top A_{N(f)} P_w}, normalized to a probability
 distribution. Rather than looping over focals, the identity
 \deqn{C^{(f)} = \sum_{e \in N(f)} w_f(u_e)\,w_f(v_e)\, m_e}
 is used, where \eqn{m_e} is the class-pair contribution of edge \eqn{e}. The

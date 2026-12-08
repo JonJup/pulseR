@@ -1,3 +1,11 @@
+# =============================================================================*
+# Package data
+#
+# pulse_grid: synthetic landscape with planted regions and local types.
+# pulse_fit:  small fitted three-level typology of pulse_grid for examples.
+# =============================================================================*
+
+
 #' Synthetic three-level landscape
 #'
 #' A 20 x 15 grid of 1 km cells (EPSG:3035) with planted structure:

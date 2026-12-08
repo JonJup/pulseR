@@ -1,3 +1,15 @@
+# =============================================================================*
+# Prior typology at Level 1
+#
+# A prior typology lowers the cut propensity of edges inside prior regions
+# (prior_strength > 0) or, at prior_strength = Inf, is returned as the
+# regionalization itself. These helpers resolve and apply it.
+# =============================================================================*
+
+
+# -----------------------------------------------------------------------------*
+# 1. Exact prior reproduction ----
+# -----------------------------------------------------------------------------*
 
 #' Exact reproduction of a prior typology (\code{prior_strength = Inf})
 #'
@@ -38,6 +50,9 @@
         hard_labels           <- rep(NA_integer_, N)
         hard_labels[coverage] <- match(prior_labels[coverage], classes)
         
+        # Uncovered vertices get all-zero rows rather than a guessed region, so that
+        # Level 2 can tell them apart (no region weight) instead of fitting them
+        # into an arbitrary region.
         # One-hot membership for covered vertices; all-zero rows for uncovered ones.
         memberships <- matrix(0, nrow = N, ncol = K)
         memberships[cbind(which(coverage), hard_labels[coverage])] <- 1
@@ -52,6 +67,9 @@
 }
 
 
+# -----------------------------------------------------------------------------*
+# 2. Prior typology helpers ----
+# -----------------------------------------------------------------------------*
 
 #' Resolve a \code{prior_typology} argument to a vertex-label vector
 #'
@@ -66,8 +84,6 @@
 #' @importFrom igraph vcount vertex_attr vertex_attr_names
 #' @noRd
 .resolve_prior_typology <- function(graph, prior_typology) {
-        #if ((prior_typology)) return(NULL)
-        
         n_v <- igraph::vcount(graph)
         
         if (is.character(prior_typology) && length(prior_typology) == 1L) {
@@ -86,6 +102,7 @@
         }
         
         labs <- as.character(labs)
+        # Empty strings are a common placeholder for "no label" in GIS exports.
         labs[!nzchar(labs)] <- NA_character_
         
         # Sanity check: at least 2 distinct non-NA labels for weighting to do anything.
@@ -98,6 +115,9 @@
 }
 
 #' Flag edges whose endpoints share a non-NA prior label
+#'
+#' An edge with a missing label at either end is never within-prior, so a
+#' gap in the prior cannot protect an edge from being cut.
 #'
 #' @param prior_labels Character vector of vertex labels, or \code{NULL}.
 #' @param edge_endpoints Two-column integer matrix of edge endpoints.

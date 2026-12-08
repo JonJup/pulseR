@@ -31,7 +31,7 @@ plot_mosaic_types(
   \item{\code{"signatures"}}{The fingerprint figure: mean class-by-class
     co-occurrence per mosaic type, lower triangle, never-occurring
     combinations in white. Needs \code{signatures}.}
-  \item{\code{"ordination"}}{Signatures in two dimensions, coloured by
+  \item{\code{"ordination"}}{Signatures in two dimensions, colored by
     mosaic type. Needs \code{signatures}.}
   \item{\code{"validity"}}{Every validity index against \code{k}, with the
     selection marked.}
@@ -47,12 +47,12 @@ plot_mosaic_types(
 
 \item{geom}{An \code{sf} object, if not attached.}
 
-\item{palette}{Mosaic colours; defaults to \code{\link{mosaic_palette}(x)}.}
+\item{palette}{Mosaic colors; defaults to \code{\link{mosaic_palette}(x)}.}
 
 \item{class_labels}{Optional shorter names for the classes appearing in the
 signature column names, for \code{what = "signatures"}.}
 
-\item{na_colour}{Fill for polygons with no signature. Default light grey.}
+\item{na_colour}{Fill for polygons with no signature. Default light gray.}
 
 \item{rescale_confidence}{Map the row maximum from \eqn{[1/k, 1]} onto
 \eqn{[0, 1]} before fading. Default \code{TRUE}.}
@@ -60,7 +60,7 @@ signature column names, for \code{what = "signatures"}.}
 \item{n_sample}{Signatures sampled for \code{"ordination"} and
 \code{"saturation"}. Default 3000.}
 
-\item{raster, raster_px}{Rasterisation control.}
+\item{raster, raster_px}{Rasterization control.}
 
 \item{...}{Unused.}
 }
