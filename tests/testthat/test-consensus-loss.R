@@ -12,7 +12,7 @@ make_memb <- function(N = 300, M = 40, R = 12, seed = 1) {
 
 test_that("salso's a is kept and expected_loss is salso's generalised VI", {
         memb <- make_memb()
-        r <- compute_consensus(memb, final_regions = 3, verbose = FALSE, report_native = FALSE)
+        r <- compute_consensus(memb, final_regions = 3, verbose = FALSE)
         expect_true(is.finite(r$salso_a) && r$salso_a >= 0 && r$salso_a <= 2)
         ref <- salso::VI(t(memb), r$hard_labels, a = r$salso_a)
         expect_equal(r$expected_loss, ref, tolerance = 1e-10)
@@ -20,7 +20,7 @@ test_that("salso's a is kept and expected_loss is salso's generalised VI", {
 
 test_that("loss_gap equals the brute-force loss change of a single move", {
         memb <- make_memb()
-        r <- compute_consensus(memb, final_regions = 3, verbose = FALSE, report_native = FALSE)
+        r <- compute_consensus(memb, final_regions = 3, verbose = FALSE)
         N <- nrow(memb); ref <- r$expected_loss
         for (i in c(1L, 50L, which.min(r$loss_gap))) {
                 h <- r$hard_labels; h[i] <- r$loss_alt[i]
@@ -31,7 +31,7 @@ test_that("loss_gap equals the brute-force loss change of a single move", {
 
 test_that("label_step covers every unit and follows the sampled path", {
         memb <- make_memb(N = 600)
-        r <- suppressWarnings(compute_consensus(memb, final_regions = 3, verbose = FALSE, report_native = FALSE,
+        r <- suppressWarnings(compute_consensus(memb, final_regions = 3, verbose = FALSE,
                                                 large_n_threshold = 400, sample_size = 200))
         expect_s3_class(r$label_step, "factor")
         expect_false(anyNA(r$label_step))

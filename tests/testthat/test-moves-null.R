@@ -34,7 +34,7 @@ test_that("sampled path ends with no improving single move", {
                                size_influence = 2,
                                regions_per_partition = 8, verbose = FALSE)
         set.seed(4)
-        r <- suppressWarnings(compute_consensus(en, 3, verbose = FALSE, report_native = FALSE,
+        r <- suppressWarnings(compute_consensus(en, 3, verbose = FALSE,
                                                 large_n_threshold = 100, sample_size = 60,
                                                 refine_iter = 50L))
         expect_true(r$refine_info$converged)

@@ -135,17 +135,6 @@ test_that("the JS dist is built directly and the dense matrix is reusable", {
         expect_identical(f1$memberships, f2$memberships)
 })
 
-test_that("salso's cluster-cap warning becomes the `capped` flag", {
-        local_mocked_bindings(salso = function(x, ...) {
-                warning("The number of clusters equals the default maximum possible number of clusters.")
-                x[1, ]
-        }, .package = "salso")
-        memb <- cbind(c(1L, 1L, 2L, 2L), c(1L, 2L, 2L, 2L))
-        expect_no_warning(nat <- .salso_native(memb))
-        expect_true(nat$capped)
-        local_mocked_bindings(salso = function(x, ...) x[1, ], .package = "salso")
-        expect_false(.salso_native(memb)$capped)
-})
 test_that("empirical distance samples n_sample rows, reproducibly, RNG untouched", {
         s   <- two_region_env(n = 300, p = 2)
         loc <- get_local_types(s$env, s$W, n_local_types = 2)

@@ -257,7 +257,6 @@ compute_null_baseline <- function(
               large_n_threshold = large_n_threshold,
               sample_size = sample_size, 
               n_cores = n_cores, 
-              report_native = FALSE, 
               verbose = FALSE
             ),
             warning = function(w)

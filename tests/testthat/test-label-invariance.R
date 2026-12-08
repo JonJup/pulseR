@@ -73,7 +73,7 @@ test_that("compute_consensus() ignores piece numbers and unit order", {
                 v[i] <- sample.int(6L, 6L, TRUE)             # some cross-block noise
                 v
         })
-        fit <- function(m) compute_consensus(m, 3, verbose = FALSE, report_native = FALSE)
+        fit <- function(m) compute_consensus(m, 3, verbose = FALSE)
         # map[j]: label in `y` of the region labelled j in `x`
         relabel <- function(x, y) tapply(y, x, function(v) v[1])
         a <- fit(memb)

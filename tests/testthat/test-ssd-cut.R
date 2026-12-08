@@ -102,7 +102,7 @@ test_that("SSD cut and refinement reject NA in env", {
         x$g  <- igraph::set_graph_attr(x$g, "env", env)
         expect_error(.memb_ssd(x, 3), "complete")
         expect_error(compute_consensus(memb, 3, graph = x$g, refine_boundary = TRUE,
-                                       verbose = FALSE, report_native = FALSE),
+                                       verbose = FALSE),
                      "complete")
 })
 test_that("SSD gains at rounding-noise level are floored at the smallest real gain", {

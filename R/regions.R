@@ -1228,10 +1228,6 @@ compute_ensemble <- function(trees,
 #' @param enforce_contiguity Logical. Reattach fragments so every region is a
 #'   single connected component of \code{graph}.
 #' @param n_runs,n_cores Passed to \code{salso::salso()}.
-#' @param report_native Logical. Also run salso without a target region count
-#'   and return its partition as \code{salso_native}. Costs one extra salso
-#'   run. Default \code{TRUE}; \code{tune_regions()} turns it off per
-#'   configuration and on for the winner.
 #' @param verbose Logical.
 #'
 #' @return A \code{"pulse_consensus"} object with
@@ -1250,16 +1246,6 @@ compute_ensemble <- function(trees,
 #'     \item{\code{loss_gap}, \code{loss_alt}}{Change in total loss (bits) if the unit alone moved to \code{loss_alt}; negative means a single move would lower the loss.}
 #'     \item{\code{label_step}}{Factor: last step that changed the label (salso, merge, assign, refine, contiguity).}
 #'     \item{\code{salso_info}, \code{refine_info}}{salso's own fit summary; on the sampled path, VI-move convergence and per-round log (else \code{NULL}).}
-#'     \item{\code{salso_native}}{\code{NULL}, or a list: \code{k}, the
-#'       region count salso picks under VI with \eqn{a = 1} and no target;
-#'       \code{labels}, its partition (length N, \code{NA} for units outside
-#'       the sample, no contiguity repair); \code{sampled}; \code{n_units};
-#'       \code{capped}, \code{TRUE} when \code{k} reached the largest piece
-#'       count among the ensemble partitions, the most salso searches, so
-#'       \code{k} is a lower bound.
-#'       This count can depend strongly on \code{regions_per_partition}; check
-#'       with \code{\link{check_native_regions}} before reading it as a
-#'       property of the landscape.}
 #'   }
 #'   plus \code{k}, \code{sampled}, \code{n_eff},
 #'   \code{n_members}, \code{ensemble_meta}.
@@ -1276,7 +1262,6 @@ compute_consensus <- function(ensemble,
                               min_size           = 5,
                               n_runs             = 16L,
                               n_cores            = 1L,
-                              report_native      = TRUE,
                               verbose            = TRUE) {
   
   k    <- final_regions
@@ -1309,8 +1294,9 @@ compute_consensus <- function(ensemble,
                            large_n_threshold  = large_n_threshold,
                            sample_size        = sample_size,
                            n_runs = n_runs, n_cores = n_cores,
-                           refine_boundary = refine_boundary, min_size = min_size,
-                           report_native = report_native, verbose = verbose)
+                           refine_boundary = refine_boundary, 
+                           min_size = min_size,
+                           verbose = verbose)
   if (verbose) message(sprintf("  Done in %s",
                                .format_duration(proc.time()[["elapsed"]] - t0)))
   res
@@ -1318,8 +1304,7 @@ compute_consensus <- function(ensemble,
 
 #' Everything compute_consensus() does after the hard partition.
 #'
-#' Deterministic given (ensemble, fit), except the optional salso_native report,
-#' which runs last so it cannot shift the labels. tune_regions() stores `fit` per
+#' Deterministic given (ensemble, fit). tune_regions() stores `fit` per
 #' configuration and calls this again on the winner, so the returned object has
 #' the partition that was scored, not a refit.
 #' @keywords internal
@@ -1328,10 +1313,12 @@ compute_consensus <- function(ensemble,
                               enforce_contiguity = !is.null(graph),
                               large_n_threshold = 20000, sample_size = 5000,
                               n_runs = 16, n_cores = 1,
-                              refine_boundary = FALSE, min_size = 1L,
-                              report_native = TRUE, verbose = TRUE) {
+                              refine_boundary = FALSE,
+                              min_size = 1L,
+                              verbose = TRUE) {
   memb <- meta$memb_mat
-  N <- nrow(memb); M <- ncol(memb)
+  N <- nrow(memb)
+  M <- ncol(memb)
   sampled <- N > large_n_threshold
   hard <- fit$labels
   step <- as.integer(fit$step)                 # stored fits keep step as raw
@@ -1397,25 +1384,13 @@ compute_consensus <- function(ensemble,
   diag(B) <- dg
   
   # --- loss gaps on the final labels, at salso's a ----------------------*
-  gap <- if (is.null(st$gvi)) list(gap = rep(NA_real_, N), alt = rep(NA_integer_, N))
-  else .vi_move_gap(st, hard)
+  gap <- 
+    if (is.null(st$gvi)) {
+      list(gap = rep(NA_real_, N), alt = rep(NA_integer_, N))
+    } else {
+        .vi_move_gap(st, hard)
+    }
   
-  # --- salso's own answer: no target k (VI, a = 1) ----------------------*
-  # Run after everything above so it does not shift the RNG stream that
-  # produced the k-region result.
-  native <- NULL
-  if (report_native) {
-    idx_nat <- if (sampled) sort(sample.int(N, min(as.integer(sample_size), N)))
-    else seq_len(N)
-    native <- .salso_native(memb, idx_nat, n_runs, n_cores)
-    if (verbose) message(sprintf(paste0(
-      "  salso without a target k (VI, a = 1): %d regions%s; requested k = %d ",
-      "(regions_per_partition = %s). See check_native_regions()."),
-      native$k,
-      paste0(if (native$sampled) sprintf(" on a %d-unit sample", native$n_units) else "",
-             if (native$capped) " (at salso's cluster cap: a lower bound)" else ""),
-      k, format(meta$regions_per_partition)))
-  }
   
   structure(
     list(
@@ -1438,7 +1413,6 @@ compute_consensus <- function(ensemble,
       refine_info    = fit$moves,
       refine_boundary = refine_boundary,
       region_coassoc = B,
-      salso_native   = native,
       k              = as.integer(k),
       sampled        = sampled,
       n_eff          = 1 / meta$chance_coassoc,
@@ -1447,157 +1421,6 @@ compute_consensus <- function(ensemble,
     ),
     class = "pulse_consensus"
   )
-}
-
-#' salso with no target region count (VI, a = 1) on a subset of units.
-#' @keywords internal
-#' @noRd
-.salso_native <- function(memb, idx = seq_len(nrow(memb)), n_runs = 16L, n_cores = 1L) {
-  draws <- t(memb[idx, , drop = FALSE]); storage.mode(draws) <- "integer"
-  # salso searches at most as many clusters as the largest draw has and
-  # warns when its estimate reaches that cap. The count is then a lower
-  # bound; record that as `capped` instead of passing the warning on.
-  capped <- FALSE
-  est <- withCallingHandlers(
-    as.integer(salso::salso(draws, loss = salso::VI(),
-                            nRuns = n_runs, nCores = n_cores)),
-    warning = function(w) {
-      if (grepl("maximum possible number of clusters", conditionMessage(w))) {
-        capped <<- TRUE
-        invokeRestart("muffleWarning")
-      }
-    })
-  lab <- rep(NA_integer_, nrow(memb))
-  lab[idx] <- match(est, sort(unique(est)))
-  list(k = length(unique(est)), labels = lab,
-       sampled = length(idx) < nrow(memb), n_units = length(idx),
-       capped = capped)
-}
-
-#' Region count salso chooses on its own, across ensemble settings
-#'
-#' Cuts one set of trees at each \code{regions_per_partition} (and slices each
-#' ensemble to each \code{N_tree}), then runs \pkg{salso} without a target
-#' region count (VI loss, \eqn{a = 1}) on one fixed sample of units. Rows differ
-#' only in the ensemble, so the table shows whether salso's count follows the
-#' data or follows the ensemble settings.
-#'
-#' @inheritParams compute_ensemble
-#' @param regions_per_partition Integer vector of piece counts to compare.
-#' @param N_tree Integer vector of ensemble sizes, each \code{<= trees$n_trees}.
-#'   One ensemble is built per \code{regions_per_partition} at
-#'   \code{max(N_tree)} and sliced.
-#' @param sample_size Units passed to salso; the same sample for every row.
-#' @param cut_rule,min_size As in \code{\link{compute_ensemble}}.
-#' @param n_runs,n_cores Passed to \code{salso::salso()}. Low \code{n_runs}
-#'   keeps the sweep fast; confirm a final value with the default 16.
-#' @param seed Optional integer; the caller's RNG state is restored on exit.
-#' @details On a sample, small regions can be missed, so \code{native_regions}
-#'   is a lower bound when \code{sample_size < N}. Compare rows with each other,
-#'   not with the full-data count.
-#' @return A data frame with \code{regions_per_partition}, \code{N_tree},
-#'   \code{n_eff}, \code{native_regions}, \code{capped} (\code{TRUE} when
-#'   salso hit its cluster cap, so \code{native_regions} is a lower bound),
-#'   \code{ratio} (\code{native_regions / regions_per_partition}) and
-#'   \code{seconds}.
-#' @examples
-#' g <- build_network(pulse_grid, verbose = FALSE)
-#' g <- add_edge_weight(g, id_col = "ID", variables = c("temp", "prec"),
-#' verbose = FALSE)
-#' trees <- sample_spanning_trees(g, n = 200, seed = 1)
-#' sw <- check_native_regions(trees, g, regions_per_partition = c(5,6),
-#'                            N_tree = c(20,25), seed = 1)
-#' plot(native_regions ~ regions_per_partition, data = sw, log = "xy")
-#' 
-#' @export
-check_native_regions <- function(trees, graph,
-                                 regions_per_partition = c(10L, 25L, 50L, 100L),
-                                 N_tree              = trees$n_trees,
-                                 weight_exponent     = 4,
-                                 size_influence      = 0,
-                                 prior_strength      = 0,
-                                 cut_rule            = c("ssd", "propensity"),
-                                 min_size            = 5,
-                                 sample_size         = 2000L,
-                                 n_runs              = 4L,
-                                 n_cores             = 1L,
-                                 seed                = NULL,
-                                 verbose             = TRUE) {
-  stopifnot(inherits(trees, "pulse_trees"))
-  cut_rule <- match.arg(cut_rule)
-  .local_seed(seed)
-  R_vals <- sort(unique(as.integer(regions_per_partition)))
-  N_vals <- sort(unique(as.integer(N_tree)))
-  N      <- trees$n_vertices
-  stopifnot(all(N_vals >= 2L), max(N_vals) <= trees$n_trees,
-            all(R_vals >= 2L), max(R_vals) < N)
-  idx <- if (sample_size < N) sort(sample.int(N, as.integer(sample_size))) else seq_len(N)
-  
-  rows <- vector("list", length(R_vals) * length(N_vals)); r <- 0L
-  for (R in R_vals) {
-    memb <- .compute_ensemble_internal(
-      graph = graph, trees = trees, N_tree = max(N_vals),
-      regions_per_partition = R, prior_strength = prior_strength,
-      weight_exponent = weight_exponent,
-      size_influence = size_influence,
-      cut_rule = cut_rule, min_size = min_size)
-    p0     <- .chance_coassoc_by_col(memb)
-    memb_s <- memb[idx, , drop = FALSE]
-    rm(memb)
-    for (nt in N_vals) {
-      cols <- seq_len(nt)
-      t0   <- proc.time()[["elapsed"]]
-      nat   <- .salso_native(memb_s[, cols, drop = FALSE],
-                             n_runs = n_runs, n_cores = n_cores)
-      k_nat <- nat$k
-      sec  <- proc.time()[["elapsed"]] - t0
-      r <- r + 1L
-      rows[[r]] <- data.frame(regions_per_partition = R, N_tree = nt,
-                              n_eff = 1 / mean(p0[cols]),
-                              native_regions = k_nat,
-                              capped = nat$capped,
-                              ratio = k_nat / R, seconds = sec)
-      if (verbose) message(sprintf(
-        "  regions_per_partition = %d, N_tree = %d: %d regions (%.1f s)",
-        R, nt, k_nat, sec))
-    }
-  }
-  do.call(rbind, rows)
-}
-
-#' Coerce ensemble input to a meta list (fixes the bare-matrix bug of the
-#' old compute_consensus, which read ensemble$memberships from a matrix).
-#' @keywords internal
-#' @noRd
-.ensemble_meta <- function(ensemble) {
-  if (inherits(ensemble, "pulse_ensemble")) {
-    list(memb_mat              = ensemble$memberships,
-         regions_per_partition = ensemble$regions_per_partition,
-         N_tree                = ensemble$N_tree,
-         weight_exponent       = ensemble$weight_exponent,
-         prior_strength        = ensemble$prior_strength,
-         chance_coassoc        = mean(ensemble$chance_coassoc))
-  } else if (is.matrix(ensemble)) {
-    if (!is.numeric(ensemble) || anyNA(ensemble) ||
-        any(ensemble != round(ensemble)))
-      stop("A bare `ensemble` matrix must hold whole-number labels without NA.",
-           call. = FALSE)
-    # Labels index sparse-matrix columns downstream, so they must
-    # start at 1 (e.g. 0-based labels from other software).
-    if (min(ensemble) < 1)
-      ensemble <- matrix(apply(ensemble, 2L, function(v) match(v, sort(unique(v)))),
-                         nrow = nrow(ensemble))
-    storage.mode(ensemble) <- "integer"
-    list(memb_mat              = ensemble,
-         regions_per_partition = NA_integer_,
-         N_tree                = NA_integer_,
-         weight_exponent       = NA_real_,
-         prior_strength        = NA_real_,
-         chance_coassoc        = mean(.chance_coassoc_by_col(ensemble)))
-  } else {
-    stop("`ensemble` must be an 'pulse_ensemble' object or an integer matrix.",
-         call. = FALSE)
-  }
 }
 
 # Steps that can set a consensus label, in pipeline order. `label_step` records
@@ -1835,9 +1658,9 @@ check_native_regions <- function(trees, graph,
 }
 
 
-# -----------------------------------------------------------------------------
+# -----------------------------------------------------------------------------*
 # 3. Hard consensus partition
-# -----------------------------------------------------------------------------
+# -----------------------------------------------------------------------------*
 
 #' Signal a configuration-level failure
 #'
@@ -2061,7 +1884,7 @@ check_native_regions <- function(trees, graph,
 }
 
 
-# ----- 
+# ----- *
 #' Construct an "pulse_ensemble" object
 #'
 #' Used both by compute_ensemble() and by the tuner when it slices
@@ -2681,8 +2504,7 @@ tune_regions <- function(graph,
                               large_n_threshold = large_n_threshold,
                               sample_size = sample_size, n_cores = n_cores,
                               refine_boundary = refine_boundary,
-                              min_size = min_size,
-                              report_native = FALSE, verbose = FALSE)
+                              min_size = min_size, verbose = FALSE)
     .check_effective_regions(res$hard_labels, cfg$final_regions)
     fit$step <- as.raw(fit$step)
     cvis <- .consensus_cvis(
@@ -3464,4 +3286,39 @@ print.pulse_regions_tuning <- function(x, ...) {
     n <- tabulate(memb_mat[, t])
     sum((n / N)^2)
   }, numeric(1))
+}
+
+#' Coerce ensemble input to a meta list (fixes the bare-matrix bug of the
+#' old compute_consensus, which read ensemble$memberships from a matrix).
+#' @keywords internal
+#' @noRd
+.ensemble_meta <- function(ensemble) {
+  if (inherits(ensemble, "pulse_ensemble")) {
+    list(memb_mat              = ensemble$memberships,
+         regions_per_partition = ensemble$regions_per_partition,
+         N_tree                = ensemble$N_tree,
+         weight_exponent       = ensemble$weight_exponent,
+         prior_strength        = ensemble$prior_strength,
+         chance_coassoc        = mean(ensemble$chance_coassoc))
+  } else if (is.matrix(ensemble)) {
+    if (!is.numeric(ensemble) || anyNA(ensemble) ||
+        any(ensemble != round(ensemble)))
+      stop("A bare `ensemble` matrix must hold whole-number labels without NA.",
+           call. = FALSE)
+    # Labels index sparse-matrix columns downstream, so they must
+    # start at 1 (e.g. 0-based labels from other software).
+    if (min(ensemble) < 1)
+      ensemble <- matrix(apply(ensemble, 2L, function(v) match(v, sort(unique(v)))),
+                         nrow = nrow(ensemble))
+    storage.mode(ensemble) <- "integer"
+    list(memb_mat              = ensemble,
+         regions_per_partition = NA_integer_,
+         N_tree                = NA_integer_,
+         weight_exponent       = NA_real_,
+         prior_strength        = NA_real_,
+         chance_coassoc        = mean(.chance_coassoc_by_col(ensemble)))
+  } else {
+    stop("`ensemble` must be an 'pulse_ensemble' object or an integer matrix.",
+         call. = FALSE)
+  }
 }

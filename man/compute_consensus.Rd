@@ -17,7 +17,6 @@ compute_consensus(
   min_size = 5,
   n_runs = 16L,
   n_cores = 1L,
-  report_native = TRUE,
   verbose = TRUE
 )
 
@@ -55,11 +54,6 @@ refinement may leave. Default 5.}
 
 \item{n_runs, n_cores}{Passed to \code{salso::salso()}.}
 
-\item{report_native}{Logical. Also run salso without a target region count
-and return its partition as \code{salso_native}. Costs one extra salso
-run. Default \code{TRUE}; \code{tune_regions()} turns it off per
-configuration and on for the winner.}
-
 \item{verbose}{Logical.}
 
 \item{x}{An object of class \code{"pulse_consensus"}.}
@@ -83,16 +77,6 @@ A \code{"pulse_consensus"} object with
     \item{\code{loss_gap}, \code{loss_alt}}{Change in total loss (bits) if the unit alone moved to \code{loss_alt}; negative means a single move would lower the loss.}
     \item{\code{label_step}}{Factor: last step that changed the label (salso, merge, assign, refine, contiguity).}
     \item{\code{salso_info}, \code{refine_info}}{salso's own fit summary; on the sampled path, VI-move convergence and per-round log (else \code{NULL}).}
-    \item{\code{salso_native}}{\code{NULL}, or a list: \code{k}, the
-      region count salso picks under VI with \eqn{a = 1} and no target;
-      \code{labels}, its partition (length N, \code{NA} for units outside
-      the sample, no contiguity repair); \code{sampled}; \code{n_units};
-      \code{capped}, \code{TRUE} when \code{k} reached the largest piece
-      count among the ensemble partitions, the most salso searches, so
-      \code{k} is a lower bound.
-      This count can depend strongly on \code{regions_per_partition}; check
-      with \code{\link{check_native_regions}} before reading it as a
-      property of the landscape.}
   }
   plus \code{k}, \code{sampled}, \code{n_eff},
   \code{n_members}, \code{ensemble_meta}.

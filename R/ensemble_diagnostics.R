@@ -236,12 +236,16 @@ check_ensemble_size <- function(ensemble, k, graph = NULL, sizes = NULL,
         # so it would raise the ARI without the ensemble agreeing more (as for
         # STAB), and it would need graph_attr(graph, "env").
         hard_of <- function(cols)
-                compute_consensus(memb[, cols, drop = FALSE], k, graph = graph,
-                                  refine_boundary = FALSE,
-                                  large_n_threshold = large_n_threshold,
-                                  sample_size = sample_size, n_runs = n_runs,
-                                  n_cores = n_cores, report_native = FALSE,
-                                  verbose = FALSE)$hard_labels
+                compute_consensus(
+                        memb[, cols, drop = FALSE], 
+                        k, 
+                        graph             = graph,
+                        refine_boundary   = FALSE,
+                        large_n_threshold = large_n_threshold,
+                        sample_size       = sample_size,
+                        n_runs            = n_runs,
+                        n_cores           = n_cores,
+                        verbose           = FALSE)$hard_labels
 
         reps <- vector("list", length(sizes) * B)
         i <- 0L
