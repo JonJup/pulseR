@@ -1,0 +1,246 @@
+# pulseR
+
+pulseR builds a three-level typology of spatial units, with uncertainty
+at every level. It follows the PULSE framework (Probabilistic Unified
+Landscape Stratification Engine). You supply a map of units (polygons or
+grid cells) and a table of predictors. pulseR returns:
+
+| Level | Output | Method | Function |
+|----|----|----|----|
+| 1 | Contiguous regions | Ensemble of spanning-tree partitions, consensus by [salso](https://CRAN.R-project.org/package=salso) | [`get_regions()`](https://jonjup.github.io/pulseR/reference/get_regions.md) |
+| 2 | Local types within each region | Membership-weighted Gaussian mixtures ([mclust](https://CRAN.R-project.org/package=mclust)) | [`get_local_types()`](https://jonjup.github.io/pulseR/reference/get_local_types.md) |
+| 2b | Meta-types shared across regions | Merge local types by density overlap | [`get_meta_types()`](https://jonjup.github.io/pulseR/reference/get_meta_types.md) |
+| 3 | Mosaic types | Mixture model on neighbourhood co-occurrence signatures | [`get_mosaic_types()`](https://jonjup.github.io/pulseR/reference/get_mosaic_types.md) |
+
+Every level returns hard labels **and** graded memberships, so you can
+map where a typology is clear-cut and where it is ambiguous.
+
+pulseR is not tied to a region, taxon, or ecosystem. Any set of spatial
+units with numeric predictors works.
+
+## Installation
+
+Install the development version from GitHub:
+
+``` r
+
+# install.packages("remotes")
+remotes::install_github("JonJup/pulseR")
+```
+
+Requirements:
+
+- R \>= 4.6.0.
+- The `sf` and `spdep` packages. On Linux they need the GDAL, GEOS and
+  PROJ system libraries. Windows and macOS binaries bring their own.
+- `ggplot2` is optional and needed only for the plotting functions.
+
+## Example
+
+`pulse_grid` is a small example data set: 300 grid cells with three
+planted regions. The code below runs the whole pipeline:
+
+``` r
+
+library(pulseR)
+
+# Build the neighbour graph and weight its edges by predictor distance
+net <- build_network(pulse_grid)
+g   <- add_edge_weight(net, variables = c("temp", "prec"))
+
+# Level 1: regions
+reg <- get_regions(g, final_regions = 3, N_tree = 50, seed = 1)
+
+# Level 2: local types within regions, then meta-types across regions
+loc <- get_local_types(pulse_grid, regions = reg, units = g,
+                       variables = c("temp", "prec"), n_local_types = 1:4)
+met <- get_meta_types(loc, n_meta_types = 2:3, seed = 1)
+
+# Level 3: mosaic types from neighbourhood signatures
+sig <- compute_all_signatures(as_mosaic_input(met), g, k_order = 2)
+mos <- get_mosaic_types(sig, n_mosaic_types = 2:5, seed = 1)
+
+# Map all levels (needs ggplot2)
+plot_all_levels(regions = reg, local = loc, meta = met, mosaic = mos,
+                geom = net$polygons)
+```
+
+For real analyses use a few hundred trees (`N_tree = 300`).
+
+## What to know before you start
+
+- **Memberships are not probabilities.** They show how consistently the
+  ensemble places a unit, not the chance that its label is wrong. Use
+  them to rank units by ambiguity and to map transition zones.
+- **You choose the number of regions.** pulseR offers tuning
+  ([`tune_regions()`](https://jonjup.github.io/pulseR/reference/tune_regions.md)),
+  a suggestion against a spatial null
+  ([`suggest_regions()`](https://jonjup.github.io/pulseR/reference/suggest_regions.md)),
+  and a null baseline for a fitted number
+  ([`compute_null_baseline()`](https://jonjup.github.io/pulseR/reference/compute_null_baseline.md)).
+- **Match units by ID, not row order.** Pass `units = g` to later steps
+  so rows are matched by `ID`.
+- **Use a projected CRS.** Distances, snapping and bridge lengths use
+  the units of the CRS.
+
+## Learn more
+
+- Start with the “Getting started with pulseR” vignette:
+  [`vignette("pulseR")`](https://jonjup.github.io/pulseR/articles/pulseR.md).
+- Every function has a help page, for example
+  [`?get_regions`](https://jonjup.github.io/pulseR/reference/get_regions.md).
+- Compare a pulseR typology with an existing one (an agency
+  classification, another run) using
+  [`crosswalk_types()`](https://jonjup.github.io/pulseR/reference/crosswalk_types.md).
+
+## Getting help
+
+Report bugs and ask questions on the [issue
+tracker](https://github.com/JonJup/pulseR/issues). A reproducible
+example, built on `pulse_grid` if possible, makes a fix much faster.
+
+## License
+
+MIT. See `LICENSE.md`.
+
+# Package index
+
+## All functions
+
+- [`pulse_palette()`](https://jonjup.github.io/pulseR/reference/Palettes.md)
+  [`local_palette()`](https://jonjup.github.io/pulseR/reference/Palettes.md)
+  [`meta_palette()`](https://jonjup.github.io/pulseR/reference/Palettes.md)
+  [`mosaic_palette()`](https://jonjup.github.io/pulseR/reference/Palettes.md)
+  : Similarity-ordered colors for the regions of a fit
+- [`add_edge_weight()`](https://jonjup.github.io/pulseR/reference/add_edge_weight.md)
+  : Add Environmental Dissimilarity Weights to Graph Edges
+- [`as_mosaic_input()`](https://jonjup.github.io/pulseR/reference/as_mosaic_input.md)
+  [`print(`*`<pulse_mosaic_input>`*`)`](https://jonjup.github.io/pulseR/reference/as_mosaic_input.md)
+  : Membership matrix for the mosaic level
+- [`attach_geometry()`](https://jonjup.github.io/pulseR/reference/attach_geometry.md)
+  : Attach polygon geometry to a fitted typology
+- [`build_network()`](https://jonjup.github.io/pulseR/reference/build_network.md)
+  : Create a Spatial Network from Polygon Geometries
+- [`check_cut_frequency()`](https://jonjup.github.io/pulseR/reference/check_cut_frequency.md)
+  [`print(`*`<pulse_cut_frequency>`*`)`](https://jonjup.github.io/pulseR/reference/check_cut_frequency.md)
+  [`plot(`*`<pulse_cut_frequency>`*`)`](https://jonjup.github.io/pulseR/reference/check_cut_frequency.md)
+  : Check how often edges are cut against their environmental distance
+- [`check_cut_placement()`](https://jonjup.github.io/pulseR/reference/check_cut_placement.md)
+  [`print(`*`<pulse_cut_placement>`*`)`](https://jonjup.github.io/pulseR/reference/check_cut_placement.md)
+  : Check whether cut placement follows the environment (propensity
+  rule)
+- [`check_ensemble_size()`](https://jonjup.github.io/pulseR/reference/check_ensemble_size.md)
+  [`print(`*`<pulse_ensemble_size>`*`)`](https://jonjup.github.io/pulseR/reference/check_ensemble_size.md)
+  : Check whether the ensemble has enough trees (split-half convergence)
+- [`check_k_order()`](https://jonjup.github.io/pulseR/reference/check_k_order.md)
+  : Sweep neighborhood order and mosaic-type count
+- [`check_signature_saturation()`](https://jonjup.github.io/pulseR/reference/check_signature_saturation.md)
+  : Fraction of signature pairs at the metric ceiling
+- [`check_tree_novelty()`](https://jonjup.github.io/pulseR/reference/check_tree_novelty.md)
+  [`print(`*`<pulse_tree_novelty>`*`)`](https://jonjup.github.io/pulseR/reference/check_tree_novelty.md)
+  [`plot(`*`<pulse_tree_novelty>`*`)`](https://jonjup.github.io/pulseR/reference/check_tree_novelty.md)
+  : Check how much each new tree adds to the ensemble
+- [`compute_all_signatures()`](https://jonjup.github.io/pulseR/reference/compute_all_signatures.md)
+  [`print(`*`<pulse_signatures>`*`)`](https://jonjup.github.io/pulseR/reference/compute_all_signatures.md)
+  : Fuzzy co-occurrence signatures for every polygon
+- [`compute_configuration()`](https://jonjup.github.io/pulseR/reference/compute_configuration.md)
+  [`print(`*`<pulse_configuration>`*`)`](https://jonjup.github.io/pulseR/reference/compute_configuration.md)
+  : Label-invariant configuration features for every polygon
+- [`compute_consensus()`](https://jonjup.github.io/pulseR/reference/compute_consensus.md)
+  [`print(`*`<pulse_consensus>`*`)`](https://jonjup.github.io/pulseR/reference/compute_consensus.md)
+  : Consensus Regions from Ensemble Memberships (salso + piece
+  composition)
+- [`compute_ensemble()`](https://jonjup.github.io/pulseR/reference/compute_ensemble.md)
+  [`print(`*`<pulse_ensemble>`*`)`](https://jonjup.github.io/pulseR/reference/compute_ensemble.md)
+  : Compute Ensemble Region Memberships via SKATER Edge Removal
+- [`compute_local_type_distance()`](https://jonjup.github.io/pulseR/reference/compute_local_type_distance.md)
+  : Pairwise distances between local types
+- [`compute_mosaic_contrast()`](https://jonjup.github.io/pulseR/reference/compute_mosaic_contrast.md)
+  : Signature contrast against the immediate neighborhood
+- [`compute_neighbourhood_weights()`](https://jonjup.github.io/pulseR/reference/compute_neighbourhood_weights.md)
+  : Kernel weights on the stored neighborhood pattern
+- [`compute_null_baseline()`](https://jonjup.github.io/pulseR/reference/compute_null_baseline.md)
+  [`print(`*`<pulse_null>`*`)`](https://jonjup.github.io/pulseR/reference/compute_null_baseline.md)
+  : Spatial null baseline for the Level 1 validity criteria
+- [`compute_signature_distance()`](https://jonjup.github.io/pulseR/reference/compute_signature_distance.md)
+  : Pairwise distance between signatures
+- [`compute_validity()`](https://jonjup.github.io/pulseR/reference/compute_validity.md)
+  : Validity indices of a fitted regionalization
+- [`connect_components()`](https://jonjup.github.io/pulseR/reference/connect_components.md)
+  : Connect disconnected components of a spatial graph
+- [`crosswalk_types()`](https://jonjup.github.io/pulseR/reference/crosswalk_types.md)
+  [`print(`*`<pulse_crosswalk>`*`)`](https://jonjup.github.io/pulseR/reference/crosswalk_types.md)
+  [`print(`*`<pulse_crosswalk_set>`*`)`](https://jonjup.github.io/pulseR/reference/crosswalk_types.md)
+  : Crosswalk a pulseR typology against an external typology
+- [`embed_hellinger()`](https://jonjup.github.io/pulseR/reference/embed_hellinger.md)
+  : Hellinger embedding of a signature matrix
+- [`fade_by_confidence()`](https://jonjup.github.io/pulseR/reference/fade_by_confidence.md)
+  : Fade a color toward neutral in proportion to confidence
+- [`print(`*`<pulse_local_types>`*`)`](https://jonjup.github.io/pulseR/reference/get_local_types.md)
+  [`get_local_types()`](https://jonjup.github.io/pulseR/reference/get_local_types.md)
+  : Local Types within Regions via Weighted Gaussian Mixture Models
+- [`get_meta_types()`](https://jonjup.github.io/pulseR/reference/get_meta_types.md)
+  [`print(`*`<pulse_meta_types>`*`)`](https://jonjup.github.io/pulseR/reference/get_meta_types.md)
+  : Merge local types into cross-cutting meta-types
+- [`print(`*`<pulse_dmm>`*`)`](https://jonjup.github.io/pulseR/reference/get_mosaic_types.md)
+  [`get_mosaic_types()`](https://jonjup.github.io/pulseR/reference/get_mosaic_types.md)
+  [`print(`*`<pulse_mosaic_types>`*`)`](https://jonjup.github.io/pulseR/reference/get_mosaic_types.md)
+  : Mosaic types from co-occurrence signatures
+- [`get_reachability()`](https://jonjup.github.io/pulseR/reference/get_reachability.md)
+  : k-order reachability matrix
+- [`get_regions()`](https://jonjup.github.io/pulseR/reference/get_regions.md)
+  [`print(`*`<pulse_regions>`*`)`](https://jonjup.github.io/pulseR/reference/get_regions.md)
+  : Delineate fuzzy contiguous regions (Level 1, one-call wrapper)
+- [`plot_all_levels()`](https://jonjup.github.io/pulseR/reference/plot_all_levels.md)
+  : Every level of the typology side by side
+- [`plot_certainty()`](https://jonjup.github.io/pulseR/reference/plot_certainty.md)
+  : Distribution of assignment certainty across typology levels
+- [`plot_crosswalk()`](https://jonjup.github.io/pulseR/reference/plot_crosswalk.md)
+  : Plot a typology crosswalk
+- [`plot_local_types()`](https://jonjup.github.io/pulseR/reference/plot_local_types.md)
+  : Plot fitted local types
+- [`plot_margin()`](https://jonjup.github.io/pulseR/reference/plot_margin.md)
+  : Distribution of the membership margin across typology levels
+- [`plot_meta_types()`](https://jonjup.github.io/pulseR/reference/plot_meta_types.md)
+  : Plot merged meta-types
+- [`plot_mosaic_types()`](https://jonjup.github.io/pulseR/reference/plot_mosaic_types.md)
+  : Plot fitted mosaic types
+- [`plot_regions()`](https://jonjup.github.io/pulseR/reference/plot_regions.md)
+  : Plot a fitted regionalization
+- [`pulse_fit`](https://jonjup.github.io/pulseR/reference/pulse_fit.md)
+  : Example PULSE fit on pulse_grid
+- [`pulse_grid`](https://jonjup.github.io/pulseR/reference/pulse_grid.md)
+  : Synthetic three-level landscape
+- [`sample_spanning_trees()`](https://jonjup.github.io/pulseR/reference/sample_spanning_trees.md)
+  [`print(`*`<pulse_trees>`*`)`](https://jonjup.github.io/pulseR/reference/sample_spanning_trees.md)
+  : Sample spanning trees from a Spatial Graph
+- [`select_by_gain()`](https://jonjup.github.io/pulseR/reference/select_by_gain.md)
+  [`print(`*`<pulse_gain_selection>`*`)`](https://jonjup.github.io/pulseR/reference/select_by_gain.md)
+  : Choose the number of local types by share of BIC gain
+- [`set_env()`](https://jonjup.github.io/pulseR/reference/set_env.md) :
+  Store the environment matrix on a graph with its own edge weights
+- [`smooth_signatures()`](https://jonjup.github.io/pulseR/reference/smooth_signatures.md)
+  : Smooth signatures over a class-similarity ground metric
+- [`suggest_regions()`](https://jonjup.github.io/pulseR/reference/suggest_regions.md)
+  [`print(`*`<pulse_k_suggestion>`*`)`](https://jonjup.github.io/pulseR/reference/suggest_regions.md)
+  : Suggest the number of Level 1 regions
+- [`tabulate_meta_regions()`](https://jonjup.github.io/pulseR/reference/tabulate_meta_regions.md)
+  : Cross-tabulate meta-types against regions
+- [`tune_regions()`](https://jonjup.github.io/pulseR/reference/tune_regions.md)
+  [`print(`*`<pulse_regions_tuning>`*`)`](https://jonjup.github.io/pulseR/reference/tune_regions.md)
+  : Tune SKATER-CON Hyperparameters
+
+# Articles
+
+### All vignettes
+
+- [Choosing and checking the number of
+  regions](https://jonjup.github.io/pulseR/articles/choosing-k.md):
+- [Working with an existing
+  typology](https://jonjup.github.io/pulseR/articles/existing-typology.md):
+- [Mosaic types in
+  depth](https://jonjup.github.io/pulseR/articles/mosaic-types.md):
+- [Getting started with
+  pulseR](https://jonjup.github.io/pulseR/articles/pulseR.md):
+- [Reading memberships and
+  uncertainty](https://jonjup.github.io/pulseR/articles/reading-memberships.md):

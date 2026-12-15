@@ -1,0 +1,13 @@
+pandoc: 3.8.3
+pkgdown: 2.2.1
+pkgdown_sha: ~
+articles:
+  articles/choosing-k: choosing-k.html
+  articles/existing-typology: existing-typology.html
+  articles/mosaic-types: mosaic-types.html
+  pulseR: pulseR.html
+  articles/reading-memberships: reading-memberships.html
+last_built: 2026-12-15T14:39Z
+urls:
+  reference: https://jonjup.github.io/pulseR/reference
+  article: https://jonjup.github.io/pulseR/articles
