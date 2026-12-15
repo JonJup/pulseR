@@ -2,7 +2,7 @@
 title: "Choosing and checking the number of regions"
 ---
 
-```{r setup-article, include = FALSE}
+```{r setup-article, purl = FALSE, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7.5,
                       fig.height = 3.6, dpi = 96)
 knitr::read_chunk("precompute-choosing-k.R")
