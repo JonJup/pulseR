@@ -52,6 +52,6 @@ Encoding: UTF-8
 Roxygen: list(markdown = FALSE)
 Config/roxygen2/version: 8.1.2
 Config/testthat/edition: 3
-Config/Needs/website: mapview
+Config/Needs/website: mapview,leaflet.extras2
 LazyData: true
 VignetteBuilder: knitr
