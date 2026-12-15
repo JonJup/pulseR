@@ -17,7 +17,7 @@ full <- identical(Sys.getenv("PULSER_VIGNETTE_FULL"), "true")
 ```
 
 Every level (region, local, mosaic) of pulseR gives each unit a hard and a soft label. 
-The soft label is a row of numbers between 0 and 1 that sum to 1.
+The soft label is a row of numbers between 0 and 1 that sum to 1 (except for the regional cohesion label).
 It is can be tempting to read the soft memberships as probabilities:
 "This unit is in region 2 with probability 0.83."
 However, a pulseR membership is not the probability that a unit's label is right.
@@ -35,10 +35,6 @@ Here is the summary up front:
 | 1 | `reg$fit$margin` | Best minus second-best $\Pi$ | No | A p-value or a probability |
 | 2 | `loc$weighted`, `loc$memberships` | Region membership × within-region type probability | Yes (`memberships`) | A statement about the region, which local types never change |
 | 3 | `mos$memberships` | Tempered posterior of a Dirichlet-multinomial mixture: "which type, and how confidently" | Yes | A calibrated probability for the data. Neighbouring windows overlap |
-
-```{r library}
-library(pulseR)
-```
 
 ## The example landscape
 
@@ -91,7 +87,7 @@ land <- make_blurry(nx, ny)
 Here is what that looks like.
 The left map is the predictor that carries the regions; the right one shows the true local types.
 
-```{r landscape-map, fig.height = 2.6, fig.alt = "Two maps of the simulated grid. Left: temperature rises from west to east in three steps with blurred, wavy boundaries. Right: true local types in small 2 by 2 blocks, with type 2 becoming more common from west to east."}
+```{r landscape-map, fig.height = 2.6, fig.alt = "Two maps of the simulated grid. Left: temperature rises from west to east in three steps with blurred, wavy boundaries. Right: true local types in small 2 by 2 blocks, with type 2 becoming more common from west to east.", echo=FALSE}
 show_grid <- function(v, main, col) {
   image(seq_len(nx), seq_len(ny), matrix(v, nx, ny), col = col, axes = FALSE,
         xlab = "", ylab = "", asp = 1, main = main, font.main = 1, cex.main = 0.95)
@@ -105,6 +101,7 @@ par(op)
 Now the usual pipeline, from regions down to mosaic types:
 
 ```{r fit}
+library(pulseR)
 net <- build_network(land, verbose = FALSE)
 g   <- add_edge_weight(net, variables = c("temp", "prec"), verbose = FALSE)
 reg <- get_regions(g, final_regions = 3, N_tree = 100, seed = 1, verbose = FALSE)
@@ -176,7 +173,7 @@ It is possible that a unit's own region has a slightly smaller $\Pi$ than its ne
 
 ### Cohesion
 
-pulseR also returns a second Level 1 quantity, *cohesion*, and it is easy to mix up with $\Pi$.
+pulseR also returns a second Level 1 quantity, *cohesion*.
 
 Let $c_{im}$ be the share of trees in which units $i$ and $m$ end up in the same piece.
 The cohesion of unit $i$ to region $j$ is the mean of that over the members $C_j$ of the region:
@@ -241,7 +238,7 @@ To fade by the margin instead, which brings out the boundaries even more, use
 plot_regions(reg, "confidence", geom = net$polygons, confidence = "margin")
 ```
 
-## Membership to local types
+## Level 2: Membership to local types
 
 Each local type exists mostly inside one region.
 So its membership has to answer two questions at once: is the unit in this region, and if so, which type within the region is it?
@@ -285,6 +282,11 @@ So there are two quantities, and they have two different uses:
 - **The within-region probability $z$** (`plot_certainty()` for local types, `plot_local_types(confidence = "own")`) says how well the mixture separates the types inside the region, *given* the region.
 - **The joint membership $wz$** (`confidence = "joint"`) includes the uncertainty about the region too.
   Use it for any figure that stands on its own.
+
+```{r}
+plot_local_types(loc, confidence = "own", geom = net$polygons)
+plot_local_types(loc, confidence = "joint", geom = net$polygons)
+```
 
 
 Meta-types (`get_meta_types()`) just add up local-type columns, so `met$memberships` sums to 1 exactly and carries both factors along.
@@ -348,10 +350,7 @@ Same mixture, same $\alpha$ and $\pi$, just less overconfident memberships.
 ### `temperature = "calibrate"`
 
 `"auto"` sets $\tau$ from the geometry of the windows alone.
-Can we do better?
-`"calibrate"` tries, by asking a different question: at which $\tau$ is the posterior right about as often as it claims?
-
-It works like this.
+`"calibrate"` tries to do better, by asking at which $\tau$ is the posterior right about as often as it claims?
 First the number of types is chosen at the `"auto"` value.
 Then `calibration_B` maps are simulated from the fitted mixture, so the true type of every unit is known.
 The model is refitted on each map, and for a grid of 25 values of $\tau$ between 0.01 and 1, the confidence of each unit's top type is compared with whether that type is correct.
@@ -377,26 +376,15 @@ plot(tb$tau, tb$ece, type = "l", log = "x", xlab = "temperature", ylab = "ECE")
 abline(v = mos_cal$calibration$tau, lty = 2)
 ```
 
-Sounds great, so why is it not the default?
-Look at where the simulated maps come from: the fitted model itself.
-That has consequences:
+This is not the default because the simulated maps come from the fitted model itself.
+Thus it assumes that the model structure is right and it assumes that neighboring signatures are unrelated, which is not true. Similar to the selection of the optimal number of regions, there can be multiple plausible values here and and typically pays off to explore them. 
 
-- **It corrects overconfidence from estimating $\alpha$ and $\pi$.**
-  On maps drawn from the fitted model, the posterior is right about as often as it claims.
-- **It cannot see a wrong model.**
-  The simulated maps follow the fitted mixture, so the model is correct by construction.
-- **It cannot see dependence between units.**
-  Simulated rows are independent.
-  Real neighbouring signatures are not; that was the whole reason for tempering.
-- **It is not available with `configuration`.**
-  Use `"auto"` or a fixed number there.
-
-So even a calibrated Level 3 membership is a model-based posterior, not an error rate for your map.
-And with `method = "pam"`, memberships are fuzzy degrees computed from distances, they depend on `fuzziness`, and no calibration applies.
+A calibrated Level 3 membership is a model-based posterior, not an error rate for your map.
+With `method = "pam"`, memberships are fuzzy degrees computed from distances, they depend on `fuzziness`, and no calibration applies.
 
 ## Reading the plots
 
-Two plots summarise the memberships of all levels at once, without a map.
+Two plots summarize the memberships of all levels at once, without a map.
 
 ```{r certainty, eval = has_gg, fig.height = 5.5}
 plot_certainty(regions = reg, local = loc, meta = met, mosaic = mos)
@@ -406,8 +394,8 @@ plot_margin(regions = reg, local = loc, meta = met, mosaic = mos)
 They look alike, but they answer different questions.
 
 **`plot_certainty()` shows how strongly units sit in their assigned type.**
-Remember the floor: certainty can never drop below $1/k$, and $k$ differs between levels.
-So raw certainty is not comparable across levels.
+Certainty only drop below $1/k$ after boundary reassignment, and $k$ differs between levels.
+So raw certainty is not comparable across levels with different $k$ values.
 The dotted line marks $1/k$.
 `rescale = TRUE` stretches $[1/k, 1]$ onto $[0, 1]$:
 
@@ -446,8 +434,6 @@ Single faded cells scattered inside the regions are cells whose `prec` falls bet
 `plot_all_levels()` draws every level side by side, and `plot_margin()` next to it shows how much of each map is transitional.
 
 ## Rules of thumb
-
-If you skipped straight here, this is the short version.
 
 Do:
 

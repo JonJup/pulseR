@@ -17,6 +17,13 @@ Local types tell you *what* a single unit is like.
 Mosaic types answer a third question: what does the landscape *around* a unit look like?
 Which types occur in the neighbourhood, in what shares, and which of them sit next to each other?
 
+Mosaic types are the most novel contribution to ecological classification in the 
+pulseR framework. They only work build on an existing layer of classes instead of directly relying on environmental or biotic variables. While the fundamental ideas are not completely new, they are likely less familiar to many users and we thus want to 
+take this space to highlight them further. 
+
+Mosaic types are related to the idea of a landscape mosiac ... 
+
+
 Think of two valleys that both have forest, meadow and wetland in about the same amounts.
 In one valley the wetland is a single large block.
 In the other it is scattered in small patches between the meadows.
@@ -25,7 +32,7 @@ A mosaic typology should.
 
 Level 3 is also the level with the most settings and the least obvious ways to go wrong.
 `vignette("pulseR")` runs it with the defaults and moves on.
-Here we take our time: what each setting does, how you can tell that something went wrong, and what to change.
+Here we take our time and highlight what each setting does, how you can tell that something went wrong, and how to fix that. 
 
 If you are here because something already looks off, this table is the short version:
 
@@ -71,8 +78,7 @@ You have three sensible choices for what the classes are.
   A meta-type recurs across regions, so neighbourhoods in different regions can share classes.
   What is left for Level 3 to find is configuration: which types sit next to which.
 - **Local types.**
-  This sounds natural, but there is a trap.
-  A local type only exists in one region, so knowing a unit's local type tells you its region.
+  A local type only exists in one region.
   Signatures built on local types therefore carry the region map, and the mosaic tends to copy it.
   Worse, neighbourhoods in different regions share no classes at all, which saturates the distances (more below).
 - **Regions**, or local types summed back to regions with `as_mosaic_input(loc, level = "region")`.
@@ -163,7 +169,6 @@ Let's go through the three columns.
 
 **`SAT`** catches the "too small" end.
 It is the share of signature pairs that are as different as they can possibly be (details in the saturation section below).
-Aim for less than 0.3.
 
 **`contrast`** catches the "too large" end.
 For each unit it compares the signature with the mean signature of its graph neighbours $\mathcal{N}(i)$:
@@ -193,10 +198,10 @@ $$
 $B$ is the spread between types and $W$ the spread within types.
 `CH_JS` in the full table is the matching pseudo-F, $\frac{B/(K-1)}{W/(N-K)}$.
 $R^2_{JS}$ rises with the number of types, and often with `k_order` too, because signatures get smoother.
-So never read it alone, always next to `SAT` and `contrast`.
+So read it with `SAT` and `contrast` in mind.
 
-**And one warning: don't compare `score` across orders.**
-It ranks the candidate type counts *within* one order, so it picks the number of types for that order and nothing else.
+Don't compare `score` across orders.
+It ranks the candidate type counts within one order, so it picks the number of types for that order and nothing else
 That is why `check_k_order()` does not pick an order for you.
 Compare orders at a fixed number of types, as we did above.
 Then take the smallest order with acceptable `SAT` whose window matches the scale of the patterns you care about.
@@ -208,11 +213,11 @@ part of the study area, so the expected pattern is SAT falling and contrast
 falling as k_order rises. If the table shows something else, rewrite the
 paragraphs above to match it. -->
 
-## Kernels and `sigma`: should close neighbours count more?
+## Kernels and `sigma`: should close neighbors count more?
 
 So far every unit inside the window counted the same.
-That gives the window hard edges: a unit three steps away counts fully, one step further it counts not at all.
-A kernel softens this by weighting neighbours by their distance $d$ from the focal unit:
+That means a unit within three steps counts as much as one right next to the focal one but a unit four steps away contributes nothing. 
+We can soften this hard edge by using a kernel which weights neighbors by their distance $d$ from the focal unit.
 
 $$
 w^{\text{gaussian}} = \exp\!\left(-\frac{d^2}{2\sigma^2}\right),
@@ -239,20 +244,16 @@ c(none     = attr(sig_k0, "edge_multiplicity"),
   gaussian = attr(sig_k1, "edge_multiplicity"))
 ```
 
-The bandwidth $\sigma$ is the setting that matters.
+This requires you to pick a bandwidth $\sigma$, i.e., the magnitude of importance decay with distance.
 
-- **A number in map units** is the interpretable choice.
-  Here we use twice the typical distance between neighbouring centroids.
+- A number in map units is the most interpretable choice.
+  In our example, we use twice the typical distance between neighboring centroids.
   It says plainly how far "the landscape around a unit" reaches.
-- **`"global"`** (the default) uses the median distance over all focal-neighbour pairs.
-- **`"adaptive"`** uses a separate median for every focal unit.
-  We advise against it.
-  The reach of a window then depends on how dense the units are, so two signatures can differ just because units are smaller in one place.
-  That mixes up exactly the thing Level 3 is supposed to measure.
-
-**You don't have to use a kernel.**
-On a regular grid with `kernel = "none"`, a window is a clean diamond.
-A kernel helps when unit sizes vary a lot, or when the hard window edges show up as steps in the mosaic map.
+- `"global"` (the default) uses the median distance over all focal-neighbor pairs.
+- `"adaptive"` uses a separate median for every focal unit.
+  The reach of a window then depends on how dense the units are, so two signatures can differ just because units are smaller in one place, which might be desired depending on your interests. 
+  
+You don't have to use a kernel and the default option is no kernel. 
 
 Before you keep a kernel, refit and compare:
 
@@ -296,7 +297,6 @@ d <- compute_signature_distance(sig, method = "js")
 check_signature_saturation(d, method = "js")
 ```
 
-Above about 0.3, it's time to act.
 With the default model (DMM, see below), the distance is only used to report saturation, on at most 2000 rows.
 The fit itself works on the pair counts.
 So read saturation as a warning about how much the signatures can tell apart, and compare the fit with the remedies below.
@@ -342,29 +342,16 @@ sat <- function(s) check_signature_saturation(compute_signature_distance(s, "js"
 c(local_types = sat(sig_loc), smoothed = sat(sig_loc_s))
 ```
 
+We see that this reduced the saturation but it is by no means a cure-all. In this example the saturation after smoothing is still considerable.
+
 With `region_of`, two local types from the same region get similarity `within_region`, and types from different regions get 0.
 
-A better similarity comes from the data.
-`compute_local_type_distance()` returns a bounded Hellinger distance between the fitted densities of two local types.
-So $S = 1 - d$ is a valid similarity with a unit diagonal:
-
-```{r smooth-density}
-d_lt <- as.matrix(compute_local_type_distance(loc))           # types x types, in [0, 1]
-Sc   <- 1 - d_lt[mi_loc$labels, mi_loc$labels]                # same order as the classes
-sig_loc_d <- smooth_signatures(sig_loc, class_similarity = Sc)
-c(density_smoothed = sat(sig_loc_d))
-```
-
-<!-- CHECK after first run: (1) the dist labels of compute_local_type_distance()
-must match mi_loc$labels; if the subsetting fails, print both and align them.
-(2) saturation should fall from the unsmoothed value. If it does not on this
-grid, say so in the text instead of claiming a reduction. -->
 
 For meta-types and bare matrices, `region_of` is all `NA`, and `smooth_signatures(region_of = )` stops with an error.
 Pass `class_similarity` instead.
 
-One honest caveat.
-Smoothing changes what a signature means.
+
+Note that smoothing changes what a signature means.
 The rows still sum to 1 and the model still fits, but the pseudo-counts behind them are no longer edge counts.
 So report that you smoothed, and with which similarity.
 
@@ -398,7 +385,7 @@ For crisp input this is just $\sum_c \bar p_c^2$.
 The feature compares the two:
 
 $$
-\kappa_d = \frac{q_d - e}{\max(1 - e,\ \texttt{kappa\_floor})}.
+\kappa_d = \frac{q_d - e}{\max(1 - e,\ \kappa_{floor})}.
 $$
 
 $\kappa_d = 0$ means random arrangement, positive means clumped, and negative means alternating.
@@ -493,7 +480,7 @@ Here is what each one does.
   The price is zone boundaries blurred by about `smooth_k` steps, so keep it below half the zone width.
 - **`anisotropy_lags`** (default none, needs `coords`) adds a feature for stripes and bands.
   For every pair at lag $d$ it takes the bearing $\theta_{uv}$ between the centroids, doubled so that opposite directions count as the same axis:
-  $$a_d = \frac{\left|\sum (s_{uv} - q_d)\, e^{2i\theta_{uv}}\right|}{n_d \max(1 - e,\ \texttt{kappa\_floor})}.$$
+  $$a_d = \frac{\left|\sum (s_{uv} - q_d)\, e^{2i\theta_{uv}}\right|}{n_d \max(1 - e,\ \kappa_{floor}})}.$$
   $s_{uv}$ is the pair similarity and $n_d$ the number of pairs.
   Subtracting $q_d$ removes the graph's own directional bias.
   $a_d$ is close to 0 for round patches and for random mixing, and large for bands, whatever their direction.
@@ -519,10 +506,10 @@ So change it only if you test the new value on a landscape like the one above.
 
 ### Limits
 
-- **DMM only.** `configuration` with `method = "pam"` is an error.
-- **No `temperature = "calibrate"`** with `configuration`. Use `"auto"` or a number.
-- **Rows with `NA` features are dropped**, just like `NA` signatures.
-- **Report `mos$configuration`.** The per-type means and variances are the description of the arrangement.
+- Works only with DMM. `configuration` with `method = "pam"` returns an error.
+- No `temperature = "calibrate"` with `configuration`. Use `"auto"` or a number.
+- Rows with `NA` features are dropped, just like `NA` signatures.
+- Report `mos$configuration`. The per-type means and variances describe the arrangement.
 
 ## DMM or PAM: how the mosaic types are found
 

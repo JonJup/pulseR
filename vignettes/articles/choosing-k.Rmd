@@ -27,12 +27,8 @@ base_par <- function(...) par(mar = c(4, 4.4, 2, 1), las = 1, col.axis = ink2,
 fmt <- function(x, d = 3) formatC(x, format = "f", digits = d)
 ```
 
-Almost everything in pulseR comes out of the data.
-The number of regions, `k`, does not.
-`get_regions()` wants `final_regions` from you.
-This article walks through the tools pulseR offers to choose `k`, to check the choice, and where each of them can fool you.
-
-pulseR offers three functions which answer three different but related questions. However, none of them hands you a "true `k`":
+The number of regions, `k`, is probably the most consequential parameter that users need to choose in pulseR. Is not most clustering applications there is no single correct value. In some cases users might already know the number of regions they need through their study design or relations to previous typologies.
+For all other, pulseR provides tools to evaluate different options for `k`.
 
 | Question | Function | Cost | What it cannot tell you |
 |---|---|---|---|
@@ -40,8 +36,8 @@ pulseR offers three functions which answer three different but related questions
 | Does a fit beat data with no regions? | `compute_null_baseline()` | `B` times one tuning pass | How many regions there are. |
 | Which `k` does the data support? | `suggest_regions()` | `B` pipeline reruns | Anything for edge weights that are not Euclidean distances (for example GDM). Experimental. |
 
-We go through them in this order.
-Each step is cheaper than the next, and each one can tell you to stop early.
+We go through these tools in this order.
+Each one is cheaper than the next.
 
 ## How this article was built
 
@@ -56,14 +52,14 @@ These were the settings:
 Why `B = 19`?
 With `B` null replicates, the smallest p-value you can get is $1 / (B + 1)$.
 So 19 is the smallest number that allows a test at the 5% level at all.
-For anything you report, use more.
+Of course there is nothing special about the 5% threshold. For publications, larger `B` are advisable but very large values (e.g., 999) will often be computationally infeasible.
 
 ## The example landscape
 
 To judge a tool that picks `k`, we need a landscape where we know the right answer.
 So instead of real data, we draw a simple one.
 It is a 30 × 30 grid of cells with four regions: a disc, a square, a triangle, and the background around them.
-Each region shifts the mean of one of three predictors by three noise SDs; the background shifts none of them.
+Each non-background region shifts the mean of one of three predictors by three noise SDs.
 The right answer is therefore `k = 4`.
 
 ```{r shapes, eval = FALSE}
@@ -80,8 +76,6 @@ image(seq_len(dims[["nx"]]), seq_len(dims[["ny"]]),
 par(op)
 ```
 
-The regions differ a lot in size, on purpose: the background is about six times larger than each shape.
-
 Now we build the graph and sample the trees.
 The trees are sampled once and reused by every function below.
 That way, differences between the results come from the methods, not from different random trees.
@@ -97,6 +91,16 @@ Before asking how to *choose* `k`, a quick sanity check: if we tell pulseR the r
 ```{r recover-table, echo = FALSE}
 pc$recover$table
 ```
+
+```{r}
+# pc$recover$labels
+image(seq_len(dims[["nx"]]), seq_len(dims[["ny"]]),
+      matrix(pc$recover$labels, dims[["nx"]], dims[["ny"]]),
+      col = c("#e7e7e7", "#257de0", "#f47230", "#2aa198"),
+      axes = FALSE, xlab = "", ylab = "", asp = 1, main = "Planted regions",
+      font.main = 1, cex.main = 0.95, col.main = ink1)
+```
+
 
 Each fitted region should sit in a single column of this table.
 Id doesn't matter if the labels agree between fit and truth. All that matters is that each row and each column is dominated by one cell. 
@@ -129,32 +133,36 @@ Here we use `k = 6`, a little above the answer we know to be true.
 ```
 
 ```{r ensemble-size-table, echo = FALSE}
-knitr::kable(pc$size$summary4, digits = 3)
 knitr::kable(pc$size$summary6, digits = 3)
+```
+
+For comparison, this is the table for `k=4`. 
+
+```{r ensemble-size-table2, echo = FALSE}
+knitr::kable(pc$size$summary4, digits = 3)
 ```
 
 What if the curve flattens out below 1?
 That is not a problem of ensemble size.
-`search_floor` (`r fmt(pc$size$search_floor)`) is the ARI between two consensus runs on the *same* trees, just with different random restarts of the search.
+The `search_floor` is the ARI between two consensus runs on the *same* trees, just with different random restarts of the search.
 If the split-half ARI sits close to that floor, more trees will not help.
+For the `k=6` case it is `r fmt(pc$size$search_floor6)` and for `k=4` `r fmt(pc$size$search_floor4)`.
 What is left is either search noise (raise `n_runs`) or real ambiguity between partitions that are almost equally good.
+
 
 ## 1. Which candidate `k` fits best?
 
-Now we get to the tool most people reach for first: try several values of `k` and see which one scores best.
-
-Give a vector to any of `final_regions`, `N_tree`, `regions_per_partition` or `weight_exponent`, and that argument becomes a search axis.
-`get_regions()` does the same thing by calling `tune_regions()`.
-If you leave `regions_per_partition` at its default, each `k` gets its own `3k`.
+The most intuitive approach to find the best `k` is probably to just fit regions with different `k`s and compare them. 
+If you give a vector to any of the `get_regions()` arguments `final_regions`, `N_tree`, `regions_per_partition`, or `weight_exponent`, that argument becomes a search axis.
+If you leave `regions_per_partition` at its default, each `k` gets its own `3k` regions per partition.
 
 ```{r tune, eval = FALSE}
 ```
 
-Two indices score every candidate.
-They look at the regions from two very different angles.
+Two indices score every candidate by looking at the regions from two different angles.
 
-**CH_FIT** asks: how well do the regions summarise the predictors?
-It is the pseudo-F (Calinski-Harabasz) of the hard labels, on the matrix $X$ that the edge weights were computed from.
+**CH_FIT** asks: how well do the regions summarize the predictors?
+It is the Calinski-Harabasz (CH) of the hard labels, on the matrix $X$ that the edge weights were computed from.
 With $\bar x$ the overall mean, $\bar x_r$ the mean of region $r$ and $c_i$ the region of unit $i$,
 
 $$
@@ -172,7 +180,7 @@ $$
 Big between-region differences and small within-region spread give a high CH_FIT.
 
 **STAB** asks: would new trees and new cuts give the same regions?
-It is the same split-half ARI as in section 0, but at the full ensemble size and averaged over `stability_B` random splits $b$:
+It is the same split-half ARI as in section 0, but at the full ensemble size and averaged over `stability_B` random splits $b$ (default: 19):
 
 $$
 \mathrm{STAB} = \frac{1}{B_s} \sum_{b=1}^{B_s} \mathrm{ARI}\!\left(\hat c(T_A^{(b)}),\ \hat c(T_B^{(b)})\right).
@@ -183,7 +191,7 @@ Each index ranks the candidates, and the score is the mean rank, with the best c
 
 $$
 \text{score}(k) = \frac{1}{|V|} \sum_{v \in V} \operatorname{rank}_v(k),
-\qquad V = \{\text{CH\_FIT}, \text{STAB}\}.
+\qquad V = \{\text{CH_FIT}, \text{STAB}\}.
 $$
 
 The candidate with the highest score wins.
@@ -212,9 +220,6 @@ par(op)
 ```
 
 The dashed line marks the Borda winner, `k = ` `r best_k`.
-`r pc$tuned$n_tied` configuration(s) share the best score; the tie rule is `r pc$tuned$tie_rule`.
-Remember, the landscape has four planted regions.
-
 Notice that the candidates go well beyond 4, up to `r max(pc$meta$cfg$k_range)`.
 That is deliberate.
 If the winner sits at the largest candidate, you cannot tell whether it is the best `k` or just the edge of your search.
@@ -222,34 +227,9 @@ So always search past the `k` you expect, and widen the range if the winner land
 
 ### What CH_FIT and STAB cannot tell you
 
-It is tempting to stop here and report the winner.
-Please don't, at least not yet.
-These two indices have real limits:
-
-- **They rank. They do not test.**
-  Borda always returns a winner, even on data with no regions at all.
-  Section 4 shows this in action.
-- **CH_FIT is an internal index.**
-  It is computed on the same matrix the trees were cut in.
-  So it measures fit to that space, not agreement with independent data.
-  Look at the sums of squares again: every column adds to them.
-  So $p$ near-duplicate predictors count about $p$ times; see `?add_edge_weight`.
-- **STAB measures reproducibility, not validity.**
-  A method can reproduce the same wrong regions every time.
-  Each half also has only half the trees, so STAB understates the stability of the full ensemble, and it rises with `N_tree`.
-  Compare it only at equal `N_tree`.
-- **Don't tune `weight_exponent` with these indices.**
-  With `cut_rule = "ssd"`, the probability of a cut is built from the same sum-of-squares gain that CH_FIT rewards.
-  A larger exponent therefore scores higher by construction.
-- **Two voters give ties and thin margins.**
-  A difference of one rank is not evidence.
-  Read the scores, not only the winner.
-
-The ensemble size has a similar problem.
-Most indices just drift with `N_tree` instead of peaking somewhere in the middle.
-So a tuned `N_tree` usually turns out to be the largest candidate.
-Choose `N_tree` by convergence (section 0), not by tuning.
-To see this, the next call varies only `N_tree` at `k = 4`:
+While this approach is intuitive it doesn't tell you whether there is a pattern at all. 
+It tells you the best `k` among those you testsed but not whether that `k` is any good. 
+You also should be careful when using this to tune the `weight_exponent` argument indices. With `cut_rule = "ssd"`, the probability of a cut is built from the same sum-of-squares gain that CH_FIT rewards. A larger exponent therefore scores higher by construction. Another weakness of the scoring system are ties, so please do read the scores and not only the winner. If several numbers of regions have comparable values to the winner, looking at the regions and evaluating them with subject knowledge is preferable.  
 
 ```{r tune-ntree, eval = FALSE}
 ```
@@ -259,7 +239,11 @@ knitr::kable(pc$by_ntree[, c("N_tree", "CH_FIT", "STAB")], digits = 3,
              row.names = FALSE)
 ```
 
-<!-- CHECK after precompute: STAB should rise with N_tree in the table above. -->
+`CH_FIT` is identical from 50 trees upward, so the consensus partition no longer changes.
+`STAB` jumps from 0.80 at 25 trees to about 0.97 at 50, then flattens.
+Tuning on `STAB` would choose 100 trees, but the gap to 50 and 200 is about 0.01.
+That is noise, not a better ensemble.
+Choose `N_tree` by convergence (section 0), not by tuning.
 
 ## 2. Does any `k` beat data with no regions?
 
@@ -364,7 +348,7 @@ There is one known gap in this null.
 It keeps how much of each spatial pattern there is, but flips where it points.
 A smooth one-way gradient therefore turns into a patchy field with the same spectrum, which contiguous regions fit less well.
 So a gradient without any regions can beat the null.
-The test then says "non-random spatial structure", which is true, but not "regions".
+The test then says "non-random spatial structure", which is true, but that strcture is not well captured in regions.
 
 If a broad trend is plausible in your data, `null_trend = m` takes it out of the test.
 It keeps the signs of the first $m$ eigenvectors, the broadest patterns, fixed in every replicate and flips only the rest:
@@ -385,7 +369,6 @@ Choose it on simulated landscapes that resemble yours, *before* you look at the 
 
 So far we have a ranking that cannot say "none", and a test that cannot say "how many".
 `suggest_regions()` tries to do both at once.
-It is the most ambitious of the four tools, and also the least tested, so treat it as a second opinion.
 
 The idea comes from the gap statistic (Tibshirani, Walther and Hastie 2001).
 As you add regions, the within-region sum of squares $W_k$ always falls.
@@ -449,84 +432,34 @@ par(op)
 
 The suggestion here is `k = ` `r pc$sug$k`, for four planted regions.
 The same rule about edges applies: a suggestion at the largest `k` in `k_range` means "at least this many", and you should search further.
-The other rules suggest:
-
-```{r suggest-rules, echo = FALSE}
-knitr::kable(data.frame(rule = names(pc$sug$rules), k = unname(pc$sug$rules)),
-             row.names = FALSE)
-```
-
-Why only a second opinion?
-
-- **It is experimental.**
-  The default rule was chosen on simulated landscapes (N = 1000, six true regions), with one seed for choosing and one held-out seed for checking.
-  At moderate to strong signal, it was exact or within one region in most runs.
-  With weak or graded boundaries, it tended to suggest too few regions.
-  The `slope` and `composite` rules suggested too many.
-- **The plausible set is not a confidence set.**
-  `se_k` comes from the spread of the null replicates.
-  So `in_gap_set` reflects Monte Carlo noise in the null, not sampling uncertainty in your data.
-- **The path below `k_base` is not boundary-refined.**
-  It is for choosing `k`, not for mapping.
-  Refit the chosen `k` with `get_regions()`.
-- **It needs Euclidean edge weights.**
-  $W_k$ and the null are computed on the stored matrix.
-  Weights from another model, such as GDM, are not distances on that matrix, so the method does not apply.
+<!-- The other rules suggest: -->
+<!-- 
+# ```{r suggest-rules, echo = FALSE}
+# knitr::kable(data.frame(rule = names(pc$sug$rules), k = unname(pc$sug$rules)),
+#              row.names = FALSE)
+# ```
+--> 
 
 ## 4. Where the criteria fail
-
-All of these tools are only useful if you know how they behave when there is nothing to find, or when the signal is weak.
-We tested that on many simulated landscapes; the full design and results are in the supplementary material of the pulseR paper [add link].
-Here is the short version.
 
 <!-- CHECK: numbers below are from claude/results-simulation-draft.md and
 claude/sm_simulation.qmd (run 20261202-1205). Update them if the final SM
 changes. -->
 
-- **Borda always picks something.**
-  It ranks the candidates and has no way to answer "no regions".
-  So never use the tuning winner alone as evidence that regions exist.
-- **The null keeps false alarms low.**
-  On landscapes without any structure, the CH_FIT test rejected in 3 of 97 (95% CI 0.6–8.8%), close to the nominal 5%.
-  With weak regions it rejected in 78 of 97.
-- **But a gradient is not "no structure".**
-  The CH_FIT test rejected all 97 landscapes that had a smooth gradient and no regions.
-  A significant result means non-random spatial structure, which need not be regions.
-  That is what `null_trend` (section 2) is for.
-- **STAB has little power as a test.**
-  With few splits, it rejected in only 2–10% of landscapes of every type, with or without regions.
-  Use it to compare candidates, not to test against the null.
-- **`suggest_regions()` errs towards too few regions when the signal is weak.**
-  From moderate contrast on, its suggestion was closer to the truth than simply taking the middle candidate (mean absolute error 0.78 against 1.20), and at strong contrast it was exact in 96% of landscapes.
-  With little or no signal it suggested too few regions (on average 1.8 too few without any signal).
+All of these tools are only useful if you know how they behave when there is nothing to find, or when the signal is weak.
+We tested that on many simulated landscapes; the full design and results are in the supplementary material of the pulseR paper [add link].
+Shortly, on landscapes without any structure, the CH_FIT test rejected the null of "no regions" in 3 of 97 runs (3.1%, 95% CI 0.6–8.8%), close to the nominal 5%. 
+With weak regions, it rejected the null in 78 of 97 runs (80%).
+The CH_FIT test rejected the null in all 97 landscapes that had a smooth gradient and no regions.
+A significant result therefore means non-random spatial structure, which need not be regions. That is what `null_trend` (section 2) is for.
+STAB has little power as a test. With few splits, it rejected in only 2–10% of landscapes of every type, with or without regions. So you should use it to compare candidates, not to test against the null.
+`suggest_regions()` errs towards too few regions when the signal is weak. From moderate contrast on, its suggestion was closer to the truth than simply taking the middle candidate (mean absolute error 0.78 against 1.20), and at strong contrast it was exact in 96% of landscapes. With little or no signal it suggested too few regions (on average 1.8 too few without any signal).
 
 ## 5. What to report
 
-Back to the reviewer from the beginning, who wants to know where `k` came from.
-A defensible answer has five parts:
+When you report on how you decided on your nimber of regions you should optimally report:
+the range of `k` values you evaluated, CH_FIT and STAB for each candidate, with `N_tree`, excess over the null and `p` at the reported `k`, with `B`, `null_trend`, the `suggest_regions()` suggestion, and its plausible set.
 
-1. **Say that `k` is a choice, and which evidence informed it.**
-   pulseR takes `final_regions` from you.
-   The tools above support that choice.
-   They do not estimate a true value.
-2. **Give the ranking.**
-   CH_FIT and STAB for each candidate, with `N_tree`.
-3. **Give the null comparison.**
-   Excess over the null and `p` at the reported `k`, with `B`, `null_trend`, and the number of failed replicates.
-4. **Give the second opinion.**
-   The `suggest_regions()` suggestion, its plausible set, and the native-region check.
-5. **Show sensitivity.**
-   Refit at the neighbouring `k` and report what changes.
-   Say which of the failure modes from section 4 might apply to your data.
-
-Here is a sentence for the methods section; fill in the placeholders from your own run:
-
-> We fixed the number of regions at *k* = `<k>`. Over *k* = `<range>`, CH_FIT and
-> STAB (split-half ARI over `<stability_B>` splits, `<N_tree>` trees) `<ranked/
-> did not single out>` `<k>`. Against `<B>` spectrally randomised replicates
-> (`null_trend = <m>`), CH_FIT exceeded the null mean by `<excess>` (*p* =
-> `<p>`) and STAB by `<excess>` (*p* = `<p>`). The gap rule suggested *k* =
-> `<k>` (plausible set `<set>`).
 
 ## References
 

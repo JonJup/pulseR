@@ -46,7 +46,7 @@ The true regions look like this:
 
 ```{r, echo=F}
 mapview(pulse_grid, zcol="true_region")
-mat_grid <- dplyr::select(pulse_grid, "temp", "prec") |> sf::st_drop_geometry()
+mat_grid <- dplyr::select(pulse_grid, "temp") |> sf::st_drop_geometry()
 mat_grid <- as.matrix(mat_grid)
 test <- kmeans(mat_grid, centers = 3)
 pulse_grid$k <- test$cluster
@@ -56,10 +56,10 @@ Lets go ahead and get the regions that pulseR estimates.
 
 ```{r fit, warning = FALSE}
 net <- build_network(pulse_grid, verbose = FALSE)
-g   <- add_edge_weight(net, variables = c("temp", "prec"), verbose = FALSE)
+g   <- add_edge_weight(net, variables = c("temp"), verbose = FALSE)
 reg <- get_regions(g, final_regions = 3, N_tree = 300, seed = 1, verbose = FALSE)
 loc <- get_local_types(pulse_grid, regions = reg, units = g,
-                       variables = c("temp", "prec"), n_local_types = 1:4)
+                       variables = c("prec"), n_local_types = 1:4)
 met <- get_meta_types(loc, n_meta_types = 2:min(4, nrow(loc$key) - 1), seed = 1)
 sig <- compute_all_signatures(as_mosaic_input(met), g, k_order = 2, verbose = FALSE)
 mos <- get_mosaic_types(sig, n_mosaic_types = 2:5, seed = 1, verbose = FALSE)
@@ -72,14 +72,14 @@ pulse_grid$pulseR <- factor(reg$hard_labels)
 mapview(pulse_grid, zcol = "pulseR")
 ```
 
-Not perfect but there you go.
+Perfect recovery on this easy example. 
 
 The "existing typology" is constructed from the true regions, so the answers are known.
 In your own data, replace `agency` with your polygons and keep the `ID` column that links
 them to the units.
 
 The stand-in "agency" typology is coarser than the true regions in one place
-and finer in another, with 5% of the units mislabelled.
+and finer in another, with 5% of the units mislabeled.
 
 ```{r agency}
 xy <- sf::st_coordinates(sf::st_centroid(sf::st_geometry(pulse_grid)))
@@ -87,8 +87,8 @@ r  <- as.integer(factor(pulse_grid$true_region))
 
 agency <- pulse_grid[, "ID"]                       # sf: ID + geometry
 agency$type <- ifelse(r == 1,
-                      ifelse(xy[, 1] < median(xy[, 1]), "west", "east"),
-                      "upland")                    # regions 2 and 3 merged
+                      ifelse(xy[, 1] < median(xy[r == 1, 1]), "west", "east"),
+                      "upland")
 set.seed(42)
 flip <- sample(nrow(agency), round(0.05 * nrow(agency)))
 agency$type[flip] <- sample(unique(agency$type), length(flip), replace = TRUE)
@@ -179,10 +179,9 @@ Start with **crisp AMI**, the adjusted mutual information.
 Two random maps with a few types each will agree somewhat just by chance.
 AMI subtracts that chance agreement, so 0 means "no better than random" and 1 means "the same map".
 It also stays comparable when the two typologies have different numbers of types.
-NMI does not: it creeps up as you add types, so don't use it to compare fits.
 
 Let's see where that comes from.
-Most indices are built from entropies, in nats.
+Most indices are built from entropies.
 There is one for pulseR, one for the external map, and one for the two together:
 
 $$
@@ -246,7 +245,7 @@ Careful with purity on its own.
 It hits 1 as soon as pulseR is finer than the external map, even if pulseR chops every type into tiny bits.
 Always read it together with inverse purity.
 
-Finally, Cramér's V treats the overlap like any old contingency table:
+Finally, Cramér's V treats the overlap like a contingency table:
 
 $$
 V = \sqrt{\frac{1}{\min(K, L) - 1} \sum_{k,l} \frac{(p_{kl} - p_{k\cdot}\,p_{\cdot l})^2}{p_{k\cdot}\,p_{\cdot l}}}.
@@ -256,7 +255,7 @@ It is 0 under independence and 1 for a perfect association, but it has no correc
 
 ### Which type goes where?
 
-One number is a start, but agency users usually want to know what happened to *their* types.
+One number is a start, but users usually want to know what happened to *their* types.
 That is what the `relation` column is for:
 
 ```{r types}
@@ -353,9 +352,9 @@ So read the fuzzy indices as "how much do the boundary units move the crisp resu
 ### Not all units are the same size
 
 So far every unit counted once.
-That is fine for a regular grid, but real polygons rarely are.
+That is fine for a regular grid, but real units can deviate considerably.
 If one large catchment counts as much as a tiny one, the small ones dominate the result.
-`weights` takes a column of `external`, usually area.
+`weights` takes a column of `external`, for example area.
 Here we pretend the eastern cells are four times larger.
 
 ```{r weights}
@@ -375,7 +374,6 @@ The overlap tables now add up to the total area, so the figures below read as sh
 
 ## Seeing it: `plot_crosswalk()`
 
-Tables are fine for us, but they rarely convince the people who own a typology.
 `plot_crosswalk()` has five views, and each one answers one question.
 
 **What kind of relationship is this?**
@@ -569,14 +567,12 @@ plot_crosswalk(list(whole = cw_whole, west = cw_west, east = cw_east), what = "p
 ## Updating a typology: `prior_strength`
 
 Comparing is often only the first step.
-The next question from an agency is usually: "can we keep what works and fix the rest?"
-Throwing away a typology that is written into legislation and monitoring programmes is rarely an option.
-So instead of comparing pulseR *against* the agency map, we can build it *on top of* it.
+Instead of comparing pulseR *against* the prior map, we can build it *on top of* it.
 
 Here is how that works.
 Level 1 cuts many spanning trees into pieces and then looks for the consensus.
-With a prior, edges that join two units of the *same* agency type become harder to cut.
-The ensemble then tends to keep the agency regions together, and to cut where both the data and the agency agree there should be a boundary.
+With a prior, edges that join two units of the *same* prior type become harder to cut.
+The ensemble then tends to keep the prior regions together, and to cut where both the data and the prior agree there should be a boundary.
 Where the data push hard enough, they can still overrule the prior.
 
 ```{r prior}
@@ -584,10 +580,24 @@ prior <- agency$type[match(igraph::V(g)$polygon_id, agency$ID)]   # graph vertex
 
 fit_prior <- function(s)
   get_regions(g, final_regions = 3, N_tree = 300, prior_typology = prior,
-              prior_strength = s, seed = 1, verbose = FALSE)
-lambda <- c(0, 1, 2, 4)
+              prior_strength = s, seed = 1, verbose = FALSE, refine_boundary = FALSE)
+lambda <- c(0,2,4)
 fits   <- setNames(lapply(lambda, fit_prior), lambda)
 ```
+
+Below you see the agency map, the pulseR types without prior, and the pulseR types with prior. 
+
+```{r echo = F}
+pulse_grid$prior0 <- factor(fits[[1]]$hard_labels)
+pulse_grid$prior2 <- factor(fits[[2]]$hard_labels)
+pulse_grid$prior4 <- factor(fits[[3]]$hard_labels)
+mapview(agency, zcol = "type")
+mapview(pulse_grid, zcol = "prior0")
+mapview(pulse_grid, zcol = "prior4")
+```
+
+
+
 
 `prior_typology` is one label per unit, in graph vertex order.
 That is why we match by ID in the first line instead of just taking `agency$type`.
